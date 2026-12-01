@@ -26,16 +26,14 @@ public/main.bundle.css
 npm-debug.log*
 New Text Document.txt
 
-# Keep project documentation; ignore other Markdown notes and generated test output.
+# Documentation and design-tool metadata not needed in the production repository
 *.md
-!/README.md
-!/DEPLOYMENT.md
-!/AGENTS.md
-!/PRODUCT.md
-!/DESIGN.md
-!/GEMINI.md
+skills-lock.json
 
-# Test sources are required by CI; ignore only generated reports and coverage.
+# Development-only files
+test/
+tests/
+assets/fonts/
 coverage/
 .nyc_output/
 test-results/
