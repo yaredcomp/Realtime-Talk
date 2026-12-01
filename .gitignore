@@ -1,0 +1,53 @@
+node_modules/
+.env
+.env.*
+!.env.example
+
+# Local data and credentials
+data/
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+*.pem
+*.key
+cloudflared.exe
+*.exe
+*.EXE
+*.pe
+*.PE
+
+# Local Windows-only helper scripts
+*.bat
+*.BAT
+
+# Generated frontend bundles and runtime output
+public/main.bundle.js
+public/main.bundle.css
+npm-debug.log*
+New Text Document.txt
+
+# Keep project documentation; ignore other Markdown notes and generated test output.
+*.md
+!/README.md
+!/DEPLOYMENT.md
+!/AGENTS.md
+!/PRODUCT.md
+!/DESIGN.md
+!/GEMINI.md
+
+# Test sources are required by CI; ignore only generated reports and coverage.
+coverage/
+.nyc_output/
+test-results/
+playwright-report/
+
+# Local tooling, editor state, and generated design artifacts
+.agents/
+.checkpoints/
+.claude/
+.impeccable/
+.opencode/
+.pi/
+.vscode/
+.idea/
+.DS_Store

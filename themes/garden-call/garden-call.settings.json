@@ -1,0 +1,61 @@
+{
+  "name": "garden-call",
+  "like": "neutral",
+  "mode": "both",
+  "settings": [
+    {
+      "thing": "accent",
+      "value": "#4E8B35",
+      "source": "dial"
+    },
+    {
+      "thing": "neutral",
+      "value": "#2D332A",
+      "source": "dial"
+    },
+    {
+      "thing": "--color-background-body",
+      "value": "#F6F1E4",
+      "source": "token",
+      "mode": "light"
+    },
+    {
+      "thing": "--color-background-body",
+      "value": "#202920",
+      "source": "token",
+      "mode": "dark"
+    },
+    {
+      "thing": "surfaces",
+      "value": "flat",
+      "source": "dial"
+    },
+    {
+      "thing": "vibrancy",
+      "value": "65",
+      "source": "dial"
+    },
+    {
+      "thing": "success",
+      "value": "#4E8B35",
+      "source": "dial"
+    },
+    {
+      "thing": "warning",
+      "value": "#B77A08",
+      "source": "dial"
+    },
+    {
+      "thing": "danger",
+      "value": "#C4493C",
+      "source": "dial"
+    },
+    {
+      "thing": "info",
+      "value": "#1F6D8F",
+      "source": "dial"
+    }
+  ],
+  "lifted": [],
+  "palette": "b16209a0dd3e71deae311a58724e2ed188d7016d9cabac94e0006859537eda36"
+}

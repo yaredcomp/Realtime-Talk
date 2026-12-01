@@ -1,0 +1,51 @@
+{
+  "name": "websocket-example",
+  "version": "1.0.0",
+  "description": "Educational real-time LAN chat demo using Node.js, Express, Socket.IO, and Astryx Design System",
+  "main": "server.js",
+  "type": "commonjs",
+  "scripts": {
+    "build": "esbuild public/main.jsx --bundle --platform=browser --format=iife --target=es2020 --outfile=public/main.bundle.js",
+    "start": "node server.js",
+    "dev": "npm run build && node server.js",
+    "test": "node --test",
+    "install-scripts": "npm install-scripts approve @astryxdesign/core && npm install-scripts approve @astryxdesign/cli"
+  },
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "keywords": [
+    "chat",
+    "websocket",
+    "socket.io",
+    "lan",
+    "astyrix",
+    "design-system",
+    "express",
+    "realtime"
+  ],
+  "author": "",
+  "license": "MIT",
+  "dependencies": {
+    "@astryxdesign/core": "^0.7.16",
+    "@astryxdesign/theme-neutral": "^0.7.16",
+    "@ngrok/ngrok": "^1.8.1",
+    "@stylexjs/stylex": "^0.19.2",
+    "cors": "^2.8.6",
+    "dotenv": "^18.0.10",
+    "express": "^5.3.0",
+    "pg": "^8.23.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "socket.io": "^4.8.4"
+  },
+  "devDependencies": {
+    "@astryxdesign/cli": "^0.7.16",
+    "esbuild": "^0.25.0",
+    "localtunnel": "^2.0.2",
+    "socket.io-client": "^4.8.4"
+  },
+  "overrides": {
+    "ws": "^8.23.1"
+  }
+}

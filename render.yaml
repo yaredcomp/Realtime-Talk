@@ -1,0 +1,34 @@
+services:
+  - type: web
+    name: realtime-lab
+    runtime: node
+    buildCommand: npm ci --include=dev && npm run build && npm prune --omit=dev
+    startCommand: npm start
+    healthCheckPath: /readyz
+    autoDeployTrigger: checksPass
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: TRUST_PROXY
+        value: "true"
+      - key: DATABASE_URL
+        fromDatabase:
+          name: realtime-lab-db
+          property: connectionString
+      - key: ADMIN_EMAILS
+        sync: false
+      - key: STUN_URLS
+        value: stun:stun.l.google.com:19302
+      - key: TURN_URLS
+        sync: false
+      - key: TURN_USERNAME
+        sync: false
+      - key: TURN_CREDENTIAL
+        sync: false
+
+databases:
+  - name: realtime-lab-db
+    databaseName: realtime_lab
+    user: realtime_lab_user
+    plan: 0.1c-256mb
+    diskSizeGB: 1

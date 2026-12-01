@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta
+    name="viewport"
+    content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content"
+  />
+  <meta name="color-scheme" content="light dark" />
+  <meta name="theme-color" content="#F6F1E4" media="(prefers-color-scheme: light)" />
+  <meta name="theme-color" content="#202920" media="(prefers-color-scheme: dark)" />
+  <meta name="description" content="Private conversations and one-to-one voice and video calls with Realtime Lab." />
+  <title>Realtime Lab — A clear line to your people</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+  <script>
+    try {
+      document.documentElement.dataset.theme =
+        localStorage.getItem('astryx-chat-theme') ||
+        (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+    } catch {
+      document.documentElement.dataset.theme =
+        matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+    }
+  </script>
+  <link rel="stylesheet" href="/main.bundle.css" />
+  <link rel="stylesheet" href="/styles.css" />
+  <script defer src="/socket.io/socket.io.js"></script>
+  <script defer src="/main.bundle.js"></script>
+</head>
+<body>
+  <main id="root"></main>
+</body>
+</html>

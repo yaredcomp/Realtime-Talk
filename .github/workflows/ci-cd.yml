@@ -1,0 +1,81 @@
+name: CI for Render deployment
+
+on:
+  pull_request:
+    branches:
+      - main
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Test and build
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: realtime_lab
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d realtime_lab"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      PG_ADMIN_URL: postgres://postgres:postgres@localhost:5432/postgres
+      TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/realtime_store_test
+      TEST_SERVER_DATABASE_URL: postgres://postgres:postgres@localhost:5432/realtime_server_test
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Create isolated PostgreSQL test databases
+        run: |
+          node <<'NODE'
+          const { Client } = require('pg');
+
+          async function createDatabases() {
+            const client = new Client({ connectionString: process.env.PG_ADMIN_URL });
+            await client.connect();
+            try {
+              await client.query('CREATE DATABASE realtime_store_test');
+              await client.query('CREATE DATABASE realtime_server_test');
+            } finally {
+              await client.end();
+            }
+          }
+
+          createDatabases().catch((error) => {
+            console.error(error);
+            process.exitCode = 1;
+          });
+          NODE
+
+      - name: Run tests
+        run: npm test
+
+      - name: Build frontend
+        run: npm run build
+
+      - name: Audit production dependencies
+        run: npm audit --omit=dev
+
+      - name: Validate Docker Compose configuration
+        run: docker compose config --quiet

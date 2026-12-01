@@ -1,0 +1,115 @@
+{
+  "modeStrategy": "light-and-dark",
+  "families": [
+    {
+      "id": "accent",
+      "name": "Accent",
+      "seed": "#4e8b35",
+      "anchors": [
+        {
+          "mode": "light",
+          "stop": 50,
+          "color": "#4e8b35",
+          "policy": "exact"
+        },
+        {
+          "mode": "dark",
+          "stop": 50,
+          "color": "#4e8b35",
+          "policy": "exact"
+        }
+      ]
+    },
+    {
+      "id": "neutral",
+      "name": "Neutral",
+      "seed": "#2d332a",
+      "kind": "neutral",
+      "anchors": [
+        {
+          "mode": "light",
+          "stop": 20,
+          "color": "#2d332a",
+          "policy": "exact"
+        },
+        {
+          "mode": "dark",
+          "stop": 20,
+          "color": "#2d332a",
+          "policy": "exact"
+        }
+      ]
+    },
+    {
+      "id": "success",
+      "name": "Success",
+      "seed": "#4e8b35",
+      "anchors": [
+        {
+          "mode": "light",
+          "stop": 50,
+          "color": "#4e8b35",
+          "policy": "exact"
+        },
+        {
+          "mode": "dark",
+          "stop": 50,
+          "color": "#4e8b35",
+          "policy": "exact"
+        }
+      ]
+    },
+    {
+      "id": "warning",
+      "name": "Warning",
+      "seed": "#b77a08",
+      "anchors": [
+        {
+          "mode": "light",
+          "stop": 55,
+          "color": "#b77a08",
+          "policy": "exact"
+        },
+        {
+          "mode": "dark",
+          "stop": 55,
+          "color": "#b77a08",
+          "policy": "exact"
+        }
+      ]
+    },
+    {
+      "id": "danger",
+      "name": "Danger",
+      "seed": "#c4493c",
+      "anchors": [
+        {
+          "mode": "light",
+          "stop": 50,
+          "color": "#c4493c",
+          "policy": "exact"
+        },
+        {
+          "mode": "dark",
+          "stop": 50,
+          "color": "#c4493c",
+          "policy": "exact"
+        }
+      ]
+    },
+    {
+      "id": "info",
+      "name": "Info",
+      "seed": "#1f6d8f",
+      "anchors": [
+        {
+          "mode": "light",
+          "stop": 40,
+          "color": "#1f6d8f",
+          "policy": "exact"
+        }
+      ]
+    }
+  ],
+  "vibrancy": 65
+}
