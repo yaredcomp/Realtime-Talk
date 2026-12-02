@@ -65,6 +65,16 @@ const iconShapes = {
       <path d="m15 10 6-3v10l-6-3M4 4l16 16" />
     </>
   ),
+  cameraSwitch: (
+    <>
+      <path d="M8 5h4a5 5 0 0 1 5 5" />
+      <path d="m14 8 3 3 3-3" />
+      <path d="M16 19h-4a5 5 0 0 1-5-5" />
+      <path d="m10 16-3-3-3 3" />
+      <rect x="9" y="9" width="6" height="6" rx="1" />
+      <path d="m15 10 4-2v8l-4-2" />
+    </>
+  ),
   send: <path d="m21 3-7.2 18-3.7-7.1L3 10.2 21 3Zm0 0-10.9 10.9" />,
   copy: (
     <>
@@ -74,6 +84,23 @@ const iconShapes = {
   ),
   check: <path d="m5 12 4.5 4.5L19 7" />,
   close: <path d="m6 6 12 12M18 6 6 18" />,
+  arrowLeft: <path d="M19 12H5m6 6-6-6 6-6" />,
+  refresh: (
+    <>
+      <path d="M20 7v5h-5" />
+      <path d="M19 12a7 7 0 0 0-12-4.9L5 9" />
+      <path d="M4 17v-5h5" />
+      <path d="M5 12a7 7 0 0 0 12 4.9L19 15" />
+    </>
+  ),
+  grid: (
+    <>
+      <rect x="3" y="3" width="7" height="7" rx="1" />
+      <rect x="14" y="3" width="7" height="7" rx="1" />
+      <rect x="3" y="14" width="7" height="7" rx="1" />
+      <rect x="14" y="14" width="7" height="7" rx="1" />
+    </>
+  ),
   logout: (
     <>
       <path d="M10 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h5" />
@@ -184,6 +211,7 @@ function AuthPasswordField({
   const toggleLabel = isVisible ? 'Hide password' : 'Show password';
   return (
     <InputGroup
+      className="dm-auth-password-group"
       label={label}
       description={description}
       status={status}
@@ -435,11 +463,13 @@ function App({ darkMode, onToggleTheme }) {
     mediaType: 'audio',
     muted: false,
     cameraOff: false,
+    cameraFacingMode: 'user',
     startedAt: null,
   });
   const [callElapsed, setCallElapsed] = useState(0);
   const [remoteAudioBlocked, setRemoteAudioBlocked] = useState(false);
   const [hasCamera, setHasCamera] = useState(false);
+  const [cameraSwitching, setCameraSwitching] = useState(false);
   const [localVideoStream, setLocalVideoStream] = useState(null);
   const [remoteVideoStream, setRemoteVideoStream] = useState(null);
 
@@ -450,6 +480,7 @@ function App({ darkMode, onToggleTheme }) {
   const voiceCallRef = useRef(voiceCall);
   const peerConnectionRef = useRef(null);
   const localStreamRef = useRef(null);
+  const cameraSwitchInProgressRef = useRef(false);
   const remoteAudioRef = useRef(null);
   const localVideoRef = useRef(null);
   const remoteVideoRef = useRef(null);
@@ -919,6 +950,7 @@ function App({ darkMode, onToggleTheme }) {
         mediaType,
         muted: false,
         cameraOff: false,
+        cameraFacingMode: 'user',
         startedAt: null,
       });
       openConversation(caller, false);
@@ -1082,6 +1114,7 @@ function App({ darkMode, onToggleTheme }) {
         mediaType: 'audio',
         muted: false,
         cameraOff: false,
+        cameraFacingMode: 'user',
         startedAt: null,
       };
       return;
@@ -1099,6 +1132,7 @@ function App({ darkMode, onToggleTheme }) {
       mediaType: 'audio',
       muted: false,
       cameraOff: false,
+      cameraFacingMode: 'user',
       startedAt: null,
     });
   }
@@ -1160,7 +1194,11 @@ function App({ darkMode, onToggleTheme }) {
           noiseSuppression: true,
           autoGainControl: true,
         },
-        video: mediaType === 'video' && includeVideo,
+        video: mediaType === 'video' && includeVideo
+          ? isMobileViewport
+            ? { facingMode: { ideal: 'user' } }
+            : true
+          : false,
       });
     } catch (error) {
       if (error.name === 'NotAllowedError' || error.name === 'SecurityError') {
@@ -1201,6 +1239,7 @@ function App({ darkMode, onToggleTheme }) {
       mediaType,
       muted: false,
       cameraOff: false,
+      cameraFacingMode: 'user',
       startedAt: null,
     });
     try {
@@ -1210,7 +1249,13 @@ function App({ darkMode, onToggleTheme }) {
         return;
       }
       localStreamRef.current = stream;
-      if (mediaType === 'video') setLocalVideoStream(stream);
+      if (mediaType === 'video') {
+        const facingMode = stream.getVideoTracks()[0]?.getSettings?.().facingMode;
+        if (facingMode === 'user' || facingMode === 'environment') {
+          setVoiceCallState({ ...voiceCallRef.current, cameraFacingMode: facingMode });
+        }
+        setLocalVideoStream(stream);
+      }
       const peerConnection = createPeerConnection();
       stream.getTracks().forEach((track) => peerConnection.addTrack(track, stream));
       const offer = await peerConnection.createOffer();
@@ -1256,7 +1301,13 @@ function App({ darkMode, onToggleTheme }) {
         return;
       }
       localStreamRef.current = stream;
-      if (currentCall.mediaType === 'video' && hasCamera) setLocalVideoStream(stream);
+      if (currentCall.mediaType === 'video' && hasCamera) {
+        const facingMode = stream.getVideoTracks()[0]?.getSettings?.().facingMode;
+        if (facingMode === 'user' || facingMode === 'environment') {
+          setVoiceCallState({ ...voiceCallRef.current, cameraFacingMode: facingMode });
+        }
+        setLocalVideoStream(stream);
+      }
       const peerConnection = createPeerConnection();
       stream.getTracks().forEach((track) => peerConnection.addTrack(track, stream));
       await peerConnection.setRemoteDescription(new RTCSessionDescription(offer));
@@ -1306,6 +1357,109 @@ function App({ darkMode, onToggleTheme }) {
       track.enabled = !cameraOff;
     });
     setVoiceCallState({ ...voiceCallRef.current, cameraOff });
+  }
+
+  async function switchCallCamera() {
+    const currentCall = voiceCallRef.current;
+    const currentStream = localStreamRef.current;
+    const peerConnection = peerConnectionRef.current;
+    const currentTrack = currentStream?.getVideoTracks()[0];
+    const sender = peerConnection?.getSenders().find((item) => item.track?.kind === 'video');
+    if (
+      cameraSwitchInProgressRef.current
+      || currentCall.mediaType !== 'video'
+      || !currentCall.callId
+      || !currentTrack
+      || !sender
+    ) return;
+
+    const targetFacingMode = currentCall.cameraFacingMode === 'user'
+      ? 'environment'
+      : 'user';
+    const targetLabel = targetFacingMode === 'environment' ? 'rear' : 'front';
+    const requestCamera = (facingMode) => navigator.mediaDevices.getUserMedia({
+      audio: false,
+      video: { facingMode: { exact: facingMode } },
+    });
+    let replacementStream = null;
+    let currentTrackStopped = false;
+    cameraSwitchInProgressRef.current = true;
+    setCameraSwitching(true);
+
+    try {
+      try {
+        replacementStream = await requestCamera(targetFacingMode);
+      } catch (error) {
+        if (error.name !== 'NotReadableError') throw error;
+        currentTrack.stop();
+        currentTrackStopped = true;
+        replacementStream = await requestCamera(targetFacingMode);
+      }
+
+      const replacementTrack = replacementStream.getVideoTracks()[0];
+      if (!replacementTrack) throw new Error('The selected camera did not provide a video track.');
+      if (
+        voiceCallRef.current.callId !== currentCall.callId
+        || localStreamRef.current !== currentStream
+        || peerConnectionRef.current !== peerConnection
+      ) return;
+
+      replacementTrack.enabled = !voiceCallRef.current.cameraOff;
+      await sender.replaceTrack(replacementTrack);
+      if (
+        voiceCallRef.current.callId !== currentCall.callId
+        || localStreamRef.current !== currentStream
+        || peerConnectionRef.current !== peerConnection
+      ) return;
+
+      const nextStream = new MediaStream([
+        ...currentStream.getAudioTracks(),
+        replacementTrack,
+      ]);
+      localStreamRef.current = nextStream;
+      replacementStream = null;
+      setLocalVideoStream(nextStream);
+      setVoiceCallState({
+        ...voiceCallRef.current,
+        cameraFacingMode: targetFacingMode,
+      });
+      currentTrack.stop();
+    } catch (error) {
+      if (voiceCallRef.current.callId !== currentCall.callId) return;
+      if (currentTrackStopped) {
+        try {
+          replacementStream?.getTracks().forEach((track) => track.stop());
+          replacementStream = await requestCamera(currentCall.cameraFacingMode);
+          const restoredTrack = replacementStream.getVideoTracks()[0];
+          if (!restoredTrack) throw new Error('The current camera did not provide a video track.');
+          restoredTrack.enabled = !voiceCallRef.current.cameraOff;
+          await sender.replaceTrack(restoredTrack);
+          const restoredStream = new MediaStream([
+            ...currentStream.getAudioTracks(),
+            restoredTrack,
+          ]);
+          localStreamRef.current = restoredStream;
+          replacementStream = null;
+          setLocalVideoStream(restoredStream);
+        } catch (restoreError) {
+          setLocalVideoStream(null);
+          setNotice(`Could not switch cameras, and the current camera could not be restored: ${restoreError.message}`);
+          return;
+        }
+      }
+
+      if (error.name === 'NotAllowedError' || error.name === 'SecurityError') {
+        setNotice('Camera access was denied. Allow camera access in your browser settings and try again.');
+      } else if (error.name === 'NotFoundError' || error.name === 'OverconstrainedError') {
+        setNotice(`This device does not have an available ${targetLabel} camera.`);
+      } else {
+        setNotice(`Could not switch to the ${targetLabel} camera: ${error.message}`);
+      }
+    } finally {
+      replacementStream?.getTracks().forEach((track) => track.stop());
+      cameraSwitchInProgressRef.current = false;
+      setCameraSwitching(false);
+    }
   }
 
   async function refreshInvitations() {
@@ -1623,6 +1777,7 @@ function App({ darkMode, onToggleTheme }) {
               label="Play incoming media"
               variant="secondary"
               size="sm"
+              icon={<Icon name="video" />}
               onClick={() => (voiceCall.mediaType === 'video'
                 ? remoteVideoRef.current
                 : remoteAudioRef.current)?.play()
@@ -1661,6 +1816,7 @@ function App({ darkMode, onToggleTheme }) {
               label="Cancel outgoing call"
               variant="secondary"
               size="md"
+              icon={<Icon name="close" />}
               onClick={() => finishVoiceCall()}
             >
               Cancel
@@ -1748,6 +1904,7 @@ function App({ darkMode, onToggleTheme }) {
               variant="secondary"
               size="sm"
               isDisabled={isLoading || page <= 1}
+              icon={<Icon name="arrowLeft" />}
               onClick={() => onPageChange(Math.max(1, page - 1))}
             >
               Previous
@@ -1757,6 +1914,7 @@ function App({ darkMode, onToggleTheme }) {
               variant="secondary"
               size="sm"
               isDisabled={isLoading || page >= totalPages}
+              icon={<Icon name="arrow" />}
               onClick={() => onPageChange(Math.min(totalPages, page + 1))}
             >
               Next
@@ -1781,6 +1939,7 @@ function App({ darkMode, onToggleTheme }) {
             size="sm"
             isLoading={adminLoading}
             isDisabled={adminLoading}
+            icon={<Icon name="refresh" />}
             onClick={refreshAdminOverview}
           >
             Refresh
@@ -1796,6 +1955,15 @@ function App({ darkMode, onToggleTheme }) {
                 variant={adminSection === section.id ? 'secondary' : 'ghost'}
                 size="sm"
                 aria-pressed={adminSection === section.id}
+                icon={<Icon name={
+                  section.id === 'overview'
+                    ? 'grid'
+                    : section.id === 'users'
+                      ? 'people'
+                      : section.id === 'audit'
+                        ? 'shield'
+                        : 'messages'
+                } />}
                 onClick={() => setAdminSection(section.id)}
               >
                 {section.label}
@@ -1899,6 +2067,7 @@ function App({ darkMode, onToggleTheme }) {
                                   size="sm"
                                   isDisabled={rowBusy || protectedAccount}
                                   isLoading={rowBusy}
+                                  icon={<Icon name="shield" />}
                                   onClick={() => requestAdminChange(account, {
                                     role: account.role === 'admin' ? 'user' : 'admin',
                                   })}
@@ -1910,6 +2079,7 @@ function App({ darkMode, onToggleTheme }) {
                                   variant={account.status === 'active' ? 'ghost' : 'secondary'}
                                   size="sm"
                                   isDisabled={rowBusy || protectedAccount}
+                                  icon={<Icon name={account.status === 'active' ? 'lock' : 'check'} />}
                                   onClick={() => requestAdminChange(account, {
                                     status: account.status === 'active' ? 'suspended' : 'active',
                                   })}
@@ -2123,6 +2293,7 @@ function App({ darkMode, onToggleTheme }) {
                 label="Cancel account change"
                 variant="secondary"
                 autoFocus
+                icon={<Icon name="close" />}
                 onClick={() => adminDialogRef.current?.close()}
               >
                 Cancel
@@ -2130,6 +2301,7 @@ function App({ darkMode, onToggleTheme }) {
               <Button
                 label="Confirm account change"
                 variant="primary"
+                icon={<Icon name="check" />}
                 onClick={confirmAdminChange}
               >
                 Confirm
@@ -2382,6 +2554,19 @@ function App({ darkMode, onToggleTheme }) {
                         ? 'Save new password'
                         : 'Sign in'
                 }
+                icon={(
+                  <Icon
+                    name={
+                      authMode === 'register'
+                        ? 'plus'
+                        : authMode === 'forgot'
+                          ? 'send'
+                          : authMode === 'reset'
+                            ? 'check'
+                            : 'arrow'
+                    }
+                  />
+                )}
                 variant="primary"
                 type="submit"
                 width="100%"
@@ -2412,6 +2597,7 @@ function App({ darkMode, onToggleTheme }) {
                   variant="ghost"
                   size="sm"
                   type="button"
+                  icon={<Icon name="lock" />}
                   onClick={() => {
                     setAuthMode('forgot');
                     setAuthNotice('');
@@ -2433,6 +2619,7 @@ function App({ darkMode, onToggleTheme }) {
                     variant="ghost"
                     size="sm"
                     type="button"
+                    icon={<Icon name={authMode === 'register' ? 'arrow' : 'plus'} />}
                     onClick={() => {
                       setAuthMode((mode) => mode === 'register' ? 'login' : 'register');
                       setAuthConfirmPassword('');
@@ -2452,6 +2639,7 @@ function App({ darkMode, onToggleTheme }) {
                   variant="ghost"
                   size="sm"
                   type="button"
+                  icon={<Icon name="arrowLeft" />}
                   onClick={() => {
                     setAuthMode('login');
                     setAuthPassword('');
@@ -2712,6 +2900,7 @@ function App({ darkMode, onToggleTheme }) {
                       width="100%"
                       isDisabled={!inviteEmail.trim() || inviteSubmitting}
                       isLoading={inviteSubmitting}
+                      icon={<Icon name="link" />}
                     >
                       Create link
                     </Button>
@@ -2747,6 +2936,7 @@ function App({ darkMode, onToggleTheme }) {
                           label={`Accept invitation from ${item.inviterName}`}
                           variant="primary"
                           size="sm"
+                          icon={<Icon name="check" />}
                           onClick={() => acceptInvitation(item.id)}
                         >
                           Accept
@@ -2755,6 +2945,7 @@ function App({ darkMode, onToggleTheme }) {
                           label={`Decline invitation from ${item.inviterName}`}
                           variant="ghost"
                           size="sm"
+                          icon={<Icon name="close" />}
                           onClick={() => declineInvitation(item.id)}
                         >
                           Decline
@@ -2886,6 +3077,7 @@ function App({ darkMode, onToggleTheme }) {
                       label={showChatDuringCall ? 'Return to call' : 'Open conversation'}
                       variant="secondary"
                       size="sm"
+                      icon={<Icon name={showChatDuringCall ? 'video' : 'messages'} />}
                       onClick={() => setShowChatDuringCall((visible) => !visible)}
                     >
                       {showChatDuringCall ? 'Return to call' : 'Open chat'}
@@ -2930,6 +3122,7 @@ function App({ darkMode, onToggleTheme }) {
                         label={`Answer ${voiceCall.peerName}'s ${voiceCall.mediaType} call`}
                         variant="primary"
                         size="sm"
+                        icon={<Icon name="phone" />}
                         isDisabled={!connected || !rtcConfig}
                         onClick={answerVoiceCall}
                       >
@@ -2940,6 +3133,7 @@ function App({ darkMode, onToggleTheme }) {
                         variant="ghost"
                         size="sm"
                         className="dm-decline-call"
+                        icon={<Icon name="endCall" />}
                         onClick={() => finishVoiceCall('declined')}
                       >
                         Decline
@@ -2951,6 +3145,7 @@ function App({ darkMode, onToggleTheme }) {
                       label="Return to call"
                       variant="secondary"
                       size="sm"
+                      icon={<Icon name="video" />}
                       onClick={() => setShowChatDuringCall(false)}
                     >
                       Return to call
@@ -2988,6 +3183,20 @@ function App({ darkMode, onToggleTheme }) {
                   </figure>
 
                   <figure className="dm-video-tile dm-video-local-tile">
+                    {isMobileViewport && voiceCall.status === 'active' && localVideoStream && (
+                      <Button
+                        label={`Switch to ${voiceCall.cameraFacingMode === 'user' ? 'rear' : 'front'} camera`}
+                        tooltip={`Switch to ${voiceCall.cameraFacingMode === 'user' ? 'rear' : 'front'} camera`}
+                        variant="secondary"
+                        size="md"
+                        className="dm-camera-switch"
+                        isIconOnly
+                        isDisabled={cameraSwitching}
+                        isLoading={cameraSwitching}
+                        icon={<Icon name="cameraSwitch" />}
+                        onClick={switchCallCamera}
+                      />
+                    )}
                     {localVideoStream ? (
                       <video
                         ref={localVideoRef}

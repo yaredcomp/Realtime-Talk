@@ -262,6 +262,30 @@ a {
   margin-bottom: var(--spacing-2);
 }
 
+.dm-auth-password-group.astryx-input-group {
+  position: relative;
+  display: block;
+  width: 100%;
+}
+
+.dm-auth-password-group.astryx-input-group > [data-astryx-input-group-item]:first-child {
+  width: 100%;
+  border-radius: var(--radius-element);
+}
+
+.dm-auth-password-group.astryx-input-group > button[data-astryx-input-group-item] {
+  position: absolute;
+  z-index: 3;
+  inset-block: 0;
+  inset-inline-end: 0;
+  width: var(--size-element-md);
+  min-width: var(--size-element-md);
+}
+
+.dm-auth-password-group.astryx-input-group input {
+  padding-inline-end: var(--size-element-md);
+}
+
 .dm-auth-switch {
   justify-content: center;
   flex-wrap: wrap;
@@ -1187,6 +1211,17 @@ a {
   height: 100%;
   border-radius: inherit;
   object-fit: cover;
+}
+
+.dm-camera-switch {
+  position: absolute;
+  z-index: 3;
+  top: var(--spacing-3);
+  inset-inline-start: var(--spacing-3);
+  width: 2.75rem;
+  min-width: 2.75rem;
+  height: 2.75rem;
+  min-height: 2.75rem;
 }
 
 .dm-video-placeholder {
