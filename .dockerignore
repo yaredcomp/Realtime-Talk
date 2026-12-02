@@ -18,4 +18,3 @@ data
 *.key
 cloudflared.exe
 npm-debug.log*
-test

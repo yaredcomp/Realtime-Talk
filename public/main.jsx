@@ -6,11 +6,20 @@ import { Button } from '@astryxdesign/core/Button';
 import { Card } from '@astryxdesign/core/Card';
 import { Heading } from '@astryxdesign/core/Heading';
 import { HStack } from '@astryxdesign/core/HStack';
+import { IconButton } from '@astryxdesign/core/IconButton';
 import { Icon as AstryxIcon } from '@astryxdesign/core/Icon';
+import { InputGroup } from '@astryxdesign/core/InputGroup';
 import { Text } from '@astryxdesign/core/Text';
 import { TextArea } from '@astryxdesign/core/TextArea';
 import { TextInput } from '@astryxdesign/core/TextInput';
 import { VStack } from '@astryxdesign/core/VStack';
+import {
+  getPasswordPolicyError,
+  meetsPasswordPolicy,
+  PASSWORD_MAX_LENGTH,
+  PASSWORD_MIN_LENGTH,
+  PASSWORD_POLICY_MESSAGE,
+} from '../lib/password-policy.js';
 import { themes, defaultThemeSlug } from '../src/astryx-themes.js';
 import '@astryxdesign/core/reset.css';
 import '@astryxdesign/core/astryx.css';
@@ -104,6 +113,19 @@ const iconShapes = {
       <path d="M17.8 26.5h-2.1a7.1 7.1 0 0 1 0-14.2h1.8" />
     </>
   ),
+  eye: (
+    <>
+      <path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7Z" />
+      <circle cx="12" cy="12" r="3" />
+    </>
+  ),
+  eyeOff: (
+    <>
+      <path d="m3 3 18 18" />
+      <path d="M10.6 10.6a2 2 0 0 0 2.8 2.8" />
+      <path d="M9.9 5.2A10.7 10.7 0 0 1 12 5c6.4 0 10 7 10 7a13.3 13.3 0 0 1-3.1 3.9M6.6 6.6C3.7 8.5 2 12 2 12s3.6 7 10 7a10.7 10.7 0 0 0 3-.4" />
+    </>
+  ),
   emoji: (
     <>
       <circle cx="12" cy="12" r="8.5" />
@@ -141,6 +163,60 @@ function Icon({ name, className = '', size = 'md' }) {
 
 function ConnectionMark({ className = '' }) {
   return <Icon name="connection" className={`dm-connection-mark ${className}`} />;
+}
+
+function AuthPasswordField({
+  label,
+  value,
+  onChange,
+  placeholder,
+  autoComplete,
+  htmlName,
+  enterKeyHint,
+  description,
+  status,
+  isVisible,
+  onToggleVisibility,
+  isDisabled,
+  minLength,
+  maxLength,
+}) {
+  const toggleLabel = isVisible ? 'Hide password' : 'Show password';
+  return (
+    <InputGroup
+      label={label}
+      description={description}
+      status={status}
+      isDisabled={isDisabled}
+      isRequired
+    >
+      <TextInput
+        label={label}
+        isLabelHidden
+        type={isVisible ? 'text' : 'password'}
+        value={value}
+        onChange={onChange}
+        placeholder={placeholder}
+        minLength={minLength}
+        maxLength={maxLength}
+        autoComplete={autoComplete}
+        isDisabled={isDisabled}
+        isRequired
+        status={status}
+        htmlName={htmlName}
+        enterKeyHint={enterKeyHint}
+      />
+      <IconButton
+        label={toggleLabel}
+        tooltip={toggleLabel}
+        icon={<Icon name={isVisible ? 'eyeOff' : 'eye'} />}
+        variant="ghost"
+        type="button"
+        aria-pressed={isVisible}
+        onClick={onToggleVisibility}
+      />
+    </InputGroup>
+  );
 }
 
 async function requestApi(route, options = {}) {
@@ -181,6 +257,32 @@ function formatUptime(seconds) {
   return hours
     ? `${hours}h ${minutes}m`
     : `${minutes}m ${seconds % 60}s`;
+}
+
+const ADMIN_PAGE_SIZE = 5;
+const ADMIN_PHONE_PAGE_SIZE = 2;
+
+function paginateAdminItems(items, requestedPage, pageSize = ADMIN_PAGE_SIZE) {
+  const totalPages = Math.max(1, Math.ceil(items.length / pageSize));
+  const page = Math.min(requestedPage, totalPages);
+  const startIndex = (page - 1) * pageSize;
+  return {
+    items: items.slice(startIndex, startIndex + pageSize),
+    page,
+    totalPages,
+    total: items.length,
+    start: items.length ? startIndex + 1 : 0,
+    end: Math.min(startIndex + pageSize, items.length),
+  };
+}
+
+function adminMessagesUrl(page, search, pageSize = ADMIN_PAGE_SIZE) {
+  const query = new URLSearchParams({
+    page: String(page),
+    search: search.trim(),
+    limit: String(pageSize),
+  });
+  return `/api/admin/messages?${query}`;
 }
 
 function readInitialTheme() {
@@ -253,17 +355,28 @@ function App({ darkMode, onToggleTheme }) {
   const inviteToken = useRef(
     new URLSearchParams(window.location.search).get('invite') || ''
   ).current;
+  const authFragment = new URLSearchParams(window.location.hash.slice(1));
+  const resetToken = useRef(authFragment.get('reset') || '').current;
+  const googleAuthFailed = useRef(authFragment.get('auth') === 'google-error').current;
   const [authUser, setAuthUser] = useState(null);
   const [authLoading, setAuthLoading] = useState(true);
-  const [authMode, setAuthMode] = useState('login');
+  const [authMode, setAuthMode] = useState(resetToken ? 'reset' : 'login');
   const [authEmail, setAuthEmail] = useState('');
   const [authPassword, setAuthPassword] = useState('');
+  const [authConfirmPassword, setAuthConfirmPassword] = useState('');
+  const [showAuthPassword, setShowAuthPassword] = useState(false);
+  const [showAuthConfirmPassword, setShowAuthConfirmPassword] = useState(false);
   const [displayName, setDisplayName] = useState('');
   const [authEmailTouched, setAuthEmailTouched] = useState(false);
   const [authPasswordTouched, setAuthPasswordTouched] = useState(false);
+  const [authConfirmPasswordTouched, setAuthConfirmPasswordTouched] = useState(false);
   const [displayNameTouched, setDisplayNameTouched] = useState(false);
   const [authSubmitting, setAuthSubmitting] = useState(false);
-  const [authNotice, setAuthNotice] = useState('');
+  const [authNotice, setAuthNotice] = useState(
+    googleAuthFailed ? 'Google sign-in could not be completed. Please try again.' : ''
+  );
+  const [authNoticeKind, setAuthNoticeKind] = useState('error');
+  const [googleSignInEnabled, setGoogleSignInEnabled] = useState(false);
   const [chatSocket, setChatSocket] = useState(null);
   const [connected, setConnected] = useState(false);
   const [transport, setTransport] = useState('connecting');
@@ -283,8 +396,15 @@ function App({ darkMode, onToggleTheme }) {
   const [adminView, setAdminView] = useState(false);
   const [adminOverview, setAdminOverview] = useState(null);
   const [adminMessages, setAdminMessages] = useState(null);
+  const [adminSection, setAdminSection] = useState('overview');
+  const [adminUsersSearch, setAdminUsersSearch] = useState('');
+  const [adminUsersPage, setAdminUsersPage] = useState(1);
+  const [adminAuditSearch, setAdminAuditSearch] = useState('');
+  const [adminAuditPage, setAdminAuditPage] = useState(1);
   const [adminMessagePage, setAdminMessagePage] = useState(1);
+  const [adminMessagesSearch, setAdminMessagesSearch] = useState('');
   const [adminLoading, setAdminLoading] = useState(false);
+  const [adminMessagesLoading, setAdminMessagesLoading] = useState(false);
   const [adminError, setAdminError] = useState('');
   const [adminAction, setAdminAction] = useState(null);
   const [adminUpdatingUserId, setAdminUpdatingUserId] = useState(null);
@@ -298,6 +418,7 @@ function App({ darkMode, onToggleTheme }) {
   const [isPhoneViewport, setIsPhoneViewport] = useState(() =>
     window.matchMedia('(max-width: 40rem)').matches
   );
+  const adminPageSize = isPhoneViewport ? ADMIN_PHONE_PAGE_SIZE : ADMIN_PAGE_SIZE;
   const [invitePanelOpen, setInvitePanelOpen] = useState(false);
   const [inviteEmail, setInviteEmail] = useState('');
   const [inviteLink, setInviteLink] = useState('');
@@ -365,12 +486,21 @@ function App({ darkMode, onToggleTheme }) {
 
   useEffect(() => {
     let active = true;
+    if (resetToken || googleAuthFailed) {
+      window.history.replaceState({}, document.title, `${window.location.pathname}${window.location.search}`);
+    }
     requestApi('/api/auth/session')
-      .then(({ user: sessionUser }) => {
-        if (active) setAuthUser(sessionUser);
+      .then(({ user: sessionUser, providers }) => {
+        if (active) {
+          setAuthUser(sessionUser);
+          setGoogleSignInEnabled(Boolean(providers && providers.google));
+        }
       })
       .catch((error) => {
-        if (active) setAuthNotice(`Could not check your account: ${error.message}`);
+        if (active) {
+          setAuthNotice(`Could not check your account: ${error.message}`);
+          setAuthNoticeKind('error');
+        }
       })
       .finally(() => {
         if (active) setAuthLoading(false);
@@ -458,15 +588,9 @@ function App({ darkMode, onToggleTheme }) {
     let active = true;
     setAdminLoading(true);
     setAdminError('');
-    Promise.all([
-      requestApi('/api/admin/overview'),
-      requestApi(`/api/admin/messages?page=${adminMessagePage}`),
-    ])
-      .then(([overview, messages]) => {
-        if (active) {
-          setAdminOverview(overview);
-          setAdminMessages(messages);
-        }
+    requestApi('/api/admin/overview')
+      .then((overview) => {
+        if (active) setAdminOverview(overview);
       })
       .catch((error) => {
         if (active) setAdminError(`Could not load administration data: ${error.message}`);
@@ -477,7 +601,31 @@ function App({ darkMode, onToggleTheme }) {
     return () => {
       active = false;
     };
-  }, [adminView, adminMessagePage, authUser?.id, authUser?.role]);
+  }, [adminView, authUser?.id, authUser?.role]);
+
+  useEffect(() => {
+    if (!adminView || authUser?.role !== 'admin') return undefined;
+    let active = true;
+    setAdminMessagesLoading(true);
+    setAdminMessages(null);
+    setAdminError('');
+    const timeoutId = window.setTimeout(() => {
+      requestApi(adminMessagesUrl(adminMessagePage, adminMessagesSearch, adminPageSize))
+        .then((messages) => {
+          if (active) setAdminMessages(messages);
+        })
+        .catch((error) => {
+          if (active) setAdminError(`Could not load saved messages: ${error.message}`);
+        })
+        .finally(() => {
+          if (active) setAdminMessagesLoading(false);
+        });
+    }, adminMessagesSearch.trim() ? 250 : 0);
+    return () => {
+      active = false;
+      window.clearTimeout(timeoutId);
+    };
+  }, [adminView, adminMessagePage, adminMessagesSearch, adminPageSize, authUser?.id, authUser?.role]);
 
   useEffect(() => {
     const dialog = adminDialogRef.current;
@@ -594,6 +742,12 @@ function App({ darkMode, onToggleTheme }) {
     mediaQuery.addEventListener('change', updateViewport);
     return () => mediaQuery.removeEventListener('change', updateViewport);
   }, []);
+
+  useEffect(() => {
+    setAdminUsersPage(1);
+    setAdminAuditPage(1);
+    setAdminMessagePage(1);
+  }, [adminPageSize]);
 
   useEffect(() => {
     const viewport = window.visualViewport;
@@ -1166,11 +1320,12 @@ function App({ darkMode, onToggleTheme }) {
 
   async function refreshAdminOverview() {
     setAdminLoading(true);
+    setAdminMessagesLoading(true);
     setAdminError('');
     try {
       const [overview, messages] = await Promise.all([
         requestApi('/api/admin/overview'),
-        requestApi(`/api/admin/messages?page=${adminMessagePage}`),
+        requestApi(adminMessagesUrl(adminMessagePage, adminMessagesSearch, adminPageSize)),
       ]);
       setAdminOverview(overview);
       setAdminMessages(messages);
@@ -1178,6 +1333,7 @@ function App({ darkMode, onToggleTheme }) {
       setAdminError(`Could not load administration data: ${error.message}`);
     } finally {
       setAdminLoading(false);
+      setAdminMessagesLoading(false);
     }
   }
 
@@ -1225,15 +1381,61 @@ function App({ darkMode, onToggleTheme }) {
   async function submitAuthentication(event) {
     event.preventDefault();
     if (authSubmitting) return;
+    if (
+      ['register', 'reset'].includes(authMode)
+      && !meetsPasswordPolicy(authPassword)
+    ) {
+      setAuthPasswordTouched(true);
+      setAuthNotice('');
+      setAuthNoticeKind('error');
+      return;
+    }
+    if (
+      ['register', 'reset'].includes(authMode)
+      && authPassword !== authConfirmPassword
+    ) {
+      setAuthConfirmPasswordTouched(true);
+      setAuthNotice('The passwords do not match.');
+      setAuthNoticeKind('error');
+      return;
+    }
     setAuthSubmitting(true);
     setAuthNotice('');
+    setAuthNoticeKind('error');
     try {
-      const body = {
-        email: authEmail,
-        password: authPassword,
-      };
+      if (authMode === 'forgot') {
+        const response = await requestApi('/api/auth/forgot-password', {
+          method: 'POST',
+          body: { email: authEmail },
+        });
+        setAuthNotice(response.message);
+        setAuthNoticeKind('status');
+        return;
+      }
+
+      if (authMode === 'reset') {
+        const response = await requestApi('/api/auth/reset-password', {
+          method: 'POST',
+          body: {
+            token: resetToken,
+            password: authPassword,
+            confirmPassword: authConfirmPassword,
+          },
+        });
+        setAuthMode('login');
+        setAuthNotice(response.message);
+        setAuthNoticeKind('status');
+        setAuthPassword('');
+        setAuthConfirmPassword('');
+        setShowAuthPassword(false);
+        setShowAuthConfirmPassword(false);
+        return;
+      }
+
+      const body = { email: authEmail, password: authPassword };
       if (authMode === 'register') {
         body.username = displayName;
+        body.confirmPassword = authConfirmPassword;
         if (inviteToken) body.invitationToken = inviteToken;
       }
       const response = await requestApi(
@@ -1242,9 +1444,13 @@ function App({ darkMode, onToggleTheme }) {
       );
       setAuthUser(response.user);
       setAuthPassword('');
+      setAuthConfirmPassword('');
+      setShowAuthPassword(false);
+      setShowAuthConfirmPassword(false);
       setNotice('');
     } catch (error) {
       setAuthNotice(error.message);
+      setAuthNoticeKind('error');
     } finally {
       setAuthSubmitting(false);
     }
@@ -1479,7 +1685,86 @@ function App({ darkMode, onToggleTheme }) {
     const accounts = adminOverview?.users || [];
     const auditEvents = adminOverview?.auditEvents || [];
     const savedMessages = adminMessages?.messages || [];
+    const userQuery = adminUsersSearch.trim().toLowerCase();
+    const filteredAccounts = accounts.filter((account) => (
+      [account.username, account.email, account.role, account.status]
+        .join(' ')
+        .toLowerCase()
+        .includes(userQuery)
+    ));
+    const userPage = paginateAdminItems(filteredAccounts, adminUsersPage, adminPageSize);
+    const auditQuery = adminAuditSearch.trim().toLowerCase();
+    const filteredAuditEvents = auditEvents.filter((event) => (
+      [
+        formatAdminTimestamp(event.createdAt),
+        formatAuditEvent(event.event),
+        event.actorName,
+        event.targetName,
+        JSON.stringify(event.details || {}),
+      ]
+        .join(' ')
+        .toLowerCase()
+        .includes(auditQuery)
+    ));
+    const auditPage = paginateAdminItems(filteredAuditEvents, adminAuditPage, adminPageSize);
     const messageTotalPages = adminMessages?.totalPages || 1;
+    const messageTotal = adminMessages?.total || 0;
+    const messagePage = adminMessages?.page || adminMessagePage;
+    const messagePageSize = adminMessages?.pageSize || adminPageSize;
+    const messageStart = messageTotal ? ((messagePage - 1) * messagePageSize) + 1 : 0;
+    const messageEnd = Math.min(messagePage * messagePageSize, messageTotal);
+    const systemMetrics = system ? [
+      { label: 'Service status', value: system.status, className: system.status === 'ok' ? 'dm-admin-status is-healthy' : 'dm-admin-status' },
+      { label: 'Database', value: system.database },
+      { label: 'Accounts', value: accounts.length },
+      { label: 'Online users', value: system.onlineUsers },
+      { label: 'Active calls', value: system.activeCalls },
+      { label: 'Active conversations', value: system.activeConversations },
+      { label: 'Saved messages', value: system.savedMessages },
+      { label: 'Uptime', value: formatUptime(system.uptimeSeconds) },
+      { label: 'HTTP requests since restart', value: system.totalRequests },
+      { label: 'Socket connections since restart', value: system.socketConnections },
+      { label: 'Rejected socket events', value: system.rejectedSocketEvents },
+      { label: 'Process memory', value: `${(system.memoryBytes / (1024 * 1024)).toFixed(1)} MB` },
+    ] : [];
+    const sections = [
+      { id: 'overview', label: 'Overview' },
+      { id: 'users', label: 'Users' },
+      { id: 'audit', label: 'Audit log' },
+      { id: 'messages', label: 'Saved messages' },
+    ];
+
+    function renderPagination(label, page, totalPages, total, pageSize, onPageChange, isLoading = false) {
+      const start = total ? ((page - 1) * pageSize) + 1 : 0;
+      const end = Math.min(page * pageSize, total);
+      return (
+        <nav className="dm-admin-pagination" aria-label={`${label} pagination`}>
+          <Text type="supporting" color="secondary" role="status" aria-live="polite">
+            Showing {start}–{end} of {total} · page {page} of {totalPages}
+          </Text>
+          <HStack className="dm-admin-pagination-controls" gap={2} align="center">
+            <Button
+              label={`Previous ${label} page`}
+              variant="secondary"
+              size="sm"
+              isDisabled={isLoading || page <= 1}
+              onClick={() => onPageChange(Math.max(1, page - 1))}
+            >
+              Previous
+            </Button>
+            <Button
+              label={`Next ${label} page`}
+              variant="secondary"
+              size="sm"
+              isDisabled={isLoading || page >= totalPages}
+              onClick={() => onPageChange(Math.min(totalPages, page + 1))}
+            >
+              Next
+            </Button>
+          </HStack>
+        </nav>
+      );
+    }
 
     return (
       <main className="dm-admin-workspace">
@@ -1487,7 +1772,7 @@ function App({ darkMode, onToggleTheme }) {
           <VStack gap={1}>
             <Heading level={2}>Administration</Heading>
             <Text type="supporting" color="secondary">
-              Manage accounts and inspect this server’s live operational state.
+              Review service health, manage accounts, and inspect recent activity.
             </Text>
           </VStack>
           <Button
@@ -1502,199 +1787,313 @@ function App({ darkMode, onToggleTheme }) {
           </Button>
         </header>
 
+        <nav className="dm-admin-navigation" aria-label="Administration views">
+          <HStack className="dm-admin-view-tabs" gap={2} align="center">
+            {sections.map((section) => (
+              <Button
+                key={section.id}
+                label={section.label}
+                variant={adminSection === section.id ? 'secondary' : 'ghost'}
+                size="sm"
+                aria-pressed={adminSection === section.id}
+                onClick={() => setAdminSection(section.id)}
+              >
+                {section.label}
+              </Button>
+            ))}
+          </HStack>
+        </nav>
+
         {adminError && <Text className="dm-admin-error" role="alert">{adminError}</Text>}
 
         {adminLoading && !adminOverview ? (
           <Text className="dm-admin-loading" role="status">Loading administration data…</Text>
         ) : system ? (
           <>
-            <section className="dm-admin-section" aria-labelledby="admin-system-heading">
-              <Heading level={3} id="admin-system-heading">Service health</Heading>
-              <section className="dm-admin-table-wrap" role="region" aria-label="Service health metrics" tabIndex={0}>
-                <table className="dm-admin-table dm-admin-system-table">
-                  <caption className="dm-admin-sr-only">Current service health and runtime metrics</caption>
+            {adminSection === 'overview' && (
+              <section className="dm-admin-section" aria-labelledby="admin-system-heading">
+                <VStack gap={1}>
+                  <Heading level={3} id="admin-system-heading">Service health</Heading>
+                  <Text type="supporting" color="secondary">
+                    Current runtime status and activity at a glance.
+                  </Text>
+                </VStack>
+                <section className="dm-admin-table-wrap" aria-label="Service health metrics">
+                  <table className="dm-admin-table dm-admin-summary-table">
+                    <caption className="dm-admin-sr-only">Current service health and runtime metrics</caption>
                   <tbody>
-                    <tr>
-                      <th scope="row">Status</th>
-                      <td className={system.status === 'ok' ? 'dm-admin-status is-healthy' : 'dm-admin-status'}>
-                        {system.status}
-                      </td>
-                    </tr>
-                    <tr><th scope="row">Database</th><td>{system.database}</td></tr>
-                    <tr><th scope="row">Uptime</th><td>{formatUptime(system.uptimeSeconds)}</td></tr>
-                    <tr><th scope="row">Online users</th><td>{system.onlineUsers}</td></tr>
-                    <tr><th scope="row">Active calls</th><td>{system.activeCalls}</td></tr>
-                    <tr><th scope="row">Cached conversations</th><td>{system.activeConversations}</td></tr>
-                    <tr><th scope="row">Saved messages</th><td>{system.savedMessages}</td></tr>
-                    <tr><th scope="row">HTTP requests since restart</th><td>{system.totalRequests}</td></tr>
-                    <tr><th scope="row">Socket connections since restart</th><td>{system.socketConnections}</td></tr>
-                    <tr><th scope="row">Rejected socket events</th><td>{system.rejectedSocketEvents}</td></tr>
-                    <tr><th scope="row">Process memory</th><td>{(system.memoryBytes / (1024 * 1024)).toFixed(1)} MB</td></tr>
-                  </tbody>
-                </table>
-              </section>
-            </section>
-
-            <section className="dm-admin-section" aria-labelledby="admin-users-heading">
-              <HStack className="dm-admin-section-heading" justify="between" align="center">
-                <Heading level={3} id="admin-users-heading">Users</Heading>
-                <Text type="supporting" color="secondary">{accounts.length} accounts</Text>
-              </HStack>
-              <section className="dm-admin-table-wrap dm-admin-collection-wrap" role="region" aria-label="User accounts" tabIndex={0}>
-                <table className="dm-admin-table dm-admin-users-table">
-                  <caption className="dm-admin-sr-only">User account management</caption>
-                  <thead>
-                    <tr>
-                      <th scope="col">Name</th>
-                      <th scope="col">Email</th>
-                      <th scope="col">Role</th>
-                      <th scope="col">Status</th>
-                      <th scope="col">Created</th>
-                      <th scope="col">Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {accounts.map((account) => {
-                      const rowBusy = adminUpdatingUserId === account.id;
-                      const protectedAccount = account.isBootstrapAdmin || account.id === authUser.id;
+                    {Array.from({ length: systemMetrics.length / 2 }, (_, index) => {
+                      const first = systemMetrics[index * 2];
+                      const second = systemMetrics[(index * 2) + 1];
                       return (
-                        <tr key={account.id}>
-                          <th scope="row">{account.username}</th>
-                          <td>{account.email}</td>
-                          <td>{account.role}{account.isBootstrapAdmin ? ' · configured' : ''}</td>
-                          <td>{account.status}</td>
-                          <td>{formatAdminTimestamp(account.createdAt)}</td>
-                          <td>
-                            <HStack className="dm-admin-row-actions" gap={2} align="center">
-                              <Button
-                                label={`${account.role === 'admin' ? 'Remove administrator role from' : 'Make'} ${account.username}${account.role === 'admin' ? '' : ' an administrator'}`}
-                                variant="secondary"
-                                size="sm"
-                                isDisabled={rowBusy || protectedAccount}
-                                isLoading={rowBusy}
-                                onClick={() => requestAdminChange(account, {
-                                  role: account.role === 'admin' ? 'user' : 'admin',
-                                })}
-                              >
-                                {account.role === 'admin' ? 'Make user' : 'Make admin'}
-                              </Button>
-                              <Button
-                                label={`${account.status === 'active' ? 'Suspend' : 'Restore'} ${account.username}`}
-                                variant={account.status === 'active' ? 'ghost' : 'secondary'}
-                                size="sm"
-                                isDisabled={rowBusy || protectedAccount}
-                                onClick={() => requestAdminChange(account, {
-                                  status: account.status === 'active' ? 'suspended' : 'active',
-                                })}
-                              >
-                                {account.status === 'active' ? 'Suspend' : 'Restore'}
-                              </Button>
-                            </HStack>
-                          </td>
+                        <tr key={first.label}>
+                          <th scope="row">{first.label}</th>
+                          <td className={first.className}>{first.value}</td>
+                          <th scope="row">{second.label}</th>
+                          <td className={second.className}>{second.value}</td>
                         </tr>
                       );
                     })}
-                    {accounts.length === 0 && (
-                      <tr><td colSpan={6}>No user accounts have been created.</td></tr>
-                    )}
-                  </tbody>
-                </table>
+                    </tbody>
+                  </table>
+                </section>
               </section>
-            </section>
+            )}
 
-            <section className="dm-admin-section" aria-labelledby="admin-audit-heading">
-              <Heading level={3} id="admin-audit-heading">Recent audit events</Heading>
-              <section className="dm-admin-table-wrap dm-admin-collection-wrap" role="region" aria-label="Recent audit events" tabIndex={0}>
-                <table className="dm-admin-table dm-admin-audit-table">
-                  <caption className="dm-admin-sr-only">Recent account and administrator events</caption>
-                  <thead>
-                    <tr>
-                      <th scope="col">Time</th>
-                      <th scope="col">Event</th>
-                      <th scope="col">Actor</th>
-                      <th scope="col">Target</th>
-                      <th scope="col">Details</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {auditEvents.map((event) => (
-                      <tr key={event.id}>
-                        <td>{formatAdminTimestamp(event.createdAt)}</td>
-                        <th scope="row">{formatAuditEvent(event.event)}</th>
-                        <td>{event.actorName || 'System'}</td>
-                        <td>{event.targetName || '—'}</td>
-                        <td>{Object.keys(event.details || {}).length
-                          ? JSON.stringify(event.details)
-                          : '—'}</td>
-                      </tr>
-                    ))}
-                    {auditEvents.length === 0 && (
-                      <tr><td colSpan={5}>No audit events have been recorded.</td></tr>
-                    )}
-                  </tbody>
-                </table>
-              </section>
-            </section>
-
-            <section className="dm-admin-section" aria-labelledby="admin-messages-heading">
-              <HStack className="dm-admin-section-heading" justify="between" align="center">
-                <Heading level={3} id="admin-messages-heading">Saved messages</Heading>
-                <Text type="supporting" color="secondary">
-                  {adminMessages?.total || 0} messages
-                </Text>
-              </HStack>
-              <section className="dm-admin-table-wrap dm-admin-collection-wrap" role="region" aria-label="Saved chat messages" tabIndex={0}>
-                <table className="dm-admin-table dm-admin-messages-table">
-                  <caption className="dm-admin-sr-only">Persisted chat messages and conversation participants</caption>
-                  <thead>
-                    <tr>
-                      <th scope="col">Time</th>
-                      <th scope="col">From</th>
-                      <th scope="col">To</th>
-                      <th scope="col">Message</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {savedMessages.map((message) => (
-                      <tr key={message.id}>
-                        <td>{formatAdminTimestamp(message.timestamp)}</td>
-                        <th scope="row">{message.senderName}</th>
-                        <td>{message.recipientName}</td>
-                        <td>{message.text}</td>
-                      </tr>
-                    ))}
-                    {savedMessages.length === 0 && (
-                      <tr><td colSpan={4}>No saved messages yet. New conversations will appear here after they are sent.</td></tr>
-                    )}
-                  </tbody>
-                </table>
-              </section>
-              <HStack className="dm-admin-pagination" justify="between" align="center">
-                <Text type="supporting" color="secondary">
-                  Page {adminMessages?.page || adminMessagePage} of {messageTotalPages}
-                </Text>
-                <HStack gap={2} align="center">
-                  <Button
-                    label="Previous saved messages page"
-                    variant="secondary"
-                    size="sm"
-                    isDisabled={adminLoading || adminMessagePage <= 1}
-                    onClick={() => setAdminMessagePage((page) => Math.max(1, page - 1))}
-                  >
-                    Previous
-                  </Button>
-                  <Button
-                    label="Next saved messages page"
-                    variant="secondary"
-                    size="sm"
-                    isDisabled={adminLoading || adminMessagePage >= messageTotalPages}
-                    onClick={() => setAdminMessagePage((page) => Math.min(messageTotalPages, page + 1))}
-                  >
-                    Next
-                  </Button>
+            {adminSection === 'users' && (
+              <section className="dm-admin-section" aria-labelledby="admin-users-heading">
+                <HStack className="dm-admin-section-heading" justify="between" align="center">
+                  <Heading level={3} id="admin-users-heading">Users</Heading>
+                  <Text type="supporting" color="secondary">{accounts.length} accounts</Text>
                 </HStack>
-              </HStack>
-            </section>
+                <HStack className="dm-admin-section-tools" justify="between" align="center">
+                  <TextInput
+                    containerClassName="dm-admin-search-input"
+                    label="Search users"
+                    isLabelHidden
+                    type="search"
+                    value={adminUsersSearch}
+                    onChange={(value) => {
+                      setAdminUsersSearch(value);
+                      setAdminUsersPage(1);
+                    }}
+                    placeholder="Name, email, role, or status"
+                    size="md"
+                    startIcon="search"
+                  />
+                  <Text type="supporting" color="secondary" role="status" aria-live="polite">
+                    {userPage.total} matching accounts
+                  </Text>
+                </HStack>
+                <section className="dm-admin-table-wrap dm-admin-collection-wrap" aria-label="User accounts">
+                  <table className="dm-admin-table dm-admin-users-table">
+                    <caption className="dm-admin-sr-only">User account management</caption>
+                    <thead>
+                      <tr>
+                        <th scope="col">Name</th>
+                        <th scope="col">Email</th>
+                        <th scope="col">Role</th>
+                        <th scope="col">Status</th>
+                        <th scope="col">Created</th>
+                        <th scope="col">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {userPage.items.map((account) => {
+                        const rowBusy = adminUpdatingUserId === account.id;
+                        const protectedAccount = account.isBootstrapAdmin || account.id === authUser.id;
+                        return (
+                          <tr key={account.id}>
+                            <th scope="row" data-label="Name">{account.username}</th>
+                            <td data-label="Email">{account.email}</td>
+                            <td data-label="Role">
+                              {account.role}{account.isBootstrapAdmin ? ' · configured' : ''}
+                            </td>
+                            <td data-label="Status">{account.status}</td>
+                            <td data-label="Created">{formatAdminTimestamp(account.createdAt)}</td>
+                            <td data-label="Actions">
+                              <HStack className="dm-admin-row-actions" gap={2} align="center">
+                                <Button
+                                  label={`${account.role === 'admin' ? 'Remove administrator role from' : 'Make'} ${account.username}${account.role === 'admin' ? '' : ' an administrator'}`}
+                                  variant="secondary"
+                                  size="sm"
+                                  isDisabled={rowBusy || protectedAccount}
+                                  isLoading={rowBusy}
+                                  onClick={() => requestAdminChange(account, {
+                                    role: account.role === 'admin' ? 'user' : 'admin',
+                                  })}
+                                >
+                                  {account.role === 'admin' ? 'Make user' : 'Make admin'}
+                                </Button>
+                                <Button
+                                  label={`${account.status === 'active' ? 'Suspend' : 'Restore'} ${account.username}`}
+                                  variant={account.status === 'active' ? 'ghost' : 'secondary'}
+                                  size="sm"
+                                  isDisabled={rowBusy || protectedAccount}
+                                  onClick={() => requestAdminChange(account, {
+                                    status: account.status === 'active' ? 'suspended' : 'active',
+                                  })}
+                                >
+                                  {account.status === 'active' ? 'Suspend' : 'Restore'}
+                                </Button>
+                              </HStack>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                      {userPage.total === 0 && (
+                        <tr className="dm-admin-empty-row">
+                          <td colSpan={6}>
+                            {userQuery
+                              ? 'No accounts match that search.'
+                              : 'No user accounts have been created.'}
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
+                </section>
+                {renderPagination(
+                  'user accounts',
+                  userPage.page,
+                  userPage.totalPages,
+                  userPage.total,
+                  adminPageSize,
+                  setAdminUsersPage
+                )}
+              </section>
+            )}
+
+            {adminSection === 'audit' && (
+              <section className="dm-admin-section" aria-labelledby="admin-audit-heading">
+                <HStack className="dm-admin-section-heading" justify="between" align="center">
+                  <Heading level={3} id="admin-audit-heading">Recent audit events</Heading>
+                  <Text type="supporting" color="secondary">
+                    Latest {auditEvents.length} events
+                  </Text>
+                </HStack>
+                <HStack className="dm-admin-section-tools" justify="between" align="center">
+                  <TextInput
+                    containerClassName="dm-admin-search-input"
+                    label="Search recent audit events"
+                    isLabelHidden
+                    type="search"
+                    value={adminAuditSearch}
+                    onChange={(value) => {
+                      setAdminAuditSearch(value);
+                      setAdminAuditPage(1);
+                    }}
+                    placeholder="Event, actor, target, or details"
+                    size="md"
+                    startIcon="search"
+                  />
+                  <Text type="supporting" color="secondary" role="status" aria-live="polite">
+                    {auditPage.total} matching events
+                  </Text>
+                </HStack>
+                <section className="dm-admin-table-wrap dm-admin-collection-wrap" aria-label="Recent audit events">
+                  <table className="dm-admin-table dm-admin-audit-table">
+                    <caption className="dm-admin-sr-only">Recent account and administrator events</caption>
+                    <thead>
+                      <tr>
+                        <th scope="col">Time</th>
+                        <th scope="col">Event</th>
+                        <th scope="col">Actor</th>
+                        <th scope="col">Target</th>
+                        <th scope="col">Details</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {auditPage.items.map((event) => (
+                        <tr key={event.id}>
+                          <td data-label="Time">{formatAdminTimestamp(event.createdAt)}</td>
+                          <th scope="row" data-label="Event">{formatAuditEvent(event.event)}</th>
+                          <td data-label="Actor">{event.actorName || 'System'}</td>
+                          <td data-label="Target">{event.targetName || '—'}</td>
+                          <td data-label="Details">
+                            {Object.keys(event.details || {}).length
+                              ? JSON.stringify(event.details)
+                              : '—'}
+                          </td>
+                        </tr>
+                      ))}
+                      {auditPage.total === 0 && (
+                        <tr className="dm-admin-empty-row">
+                          <td colSpan={5}>
+                            {auditQuery
+                              ? 'No events match that search.'
+                              : 'No audit events have been recorded.'}
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
+                </section>
+                {renderPagination(
+                  'audit events',
+                  auditPage.page,
+                  auditPage.totalPages,
+                  auditPage.total,
+                  adminPageSize,
+                  setAdminAuditPage
+                )}
+              </section>
+            )}
+
+            {adminSection === 'messages' && (
+              <section className="dm-admin-section" aria-labelledby="admin-messages-heading">
+                <HStack className="dm-admin-section-heading" justify="between" align="center">
+                  <Heading level={3} id="admin-messages-heading">Saved messages</Heading>
+                  <Text type="supporting" color="secondary">
+                    {messageTotal} {adminMessagesSearch.trim() ? 'matching messages' : 'messages'}
+                  </Text>
+                </HStack>
+                <TextInput
+                  containerClassName="dm-admin-search-input"
+                  label="Search saved messages"
+                  isLabelHidden
+                  type="search"
+                  value={adminMessagesSearch}
+                  onChange={(value) => {
+                    setAdminMessagesSearch(value);
+                    setAdminMessagePage(1);
+                  }}
+                  placeholder="Search message text or participants"
+                  size="md"
+                  startIcon="search"
+                  maxLength={100}
+                />
+                <section className="dm-admin-table-wrap dm-admin-collection-wrap" aria-label="Saved chat messages">
+                  <table className="dm-admin-table dm-admin-messages-table">
+                    <caption className="dm-admin-sr-only">Persisted chat messages and conversation participants</caption>
+                    <thead>
+                      <tr>
+                        <th scope="col">Time</th>
+                        <th scope="col">From</th>
+                        <th scope="col">To</th>
+                        <th scope="col">Message</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {adminMessagesLoading && !adminMessages ? (
+                        <tr className="dm-admin-empty-row">
+                          <td colSpan={4}>Loading saved messages…</td>
+                        </tr>
+                      ) : !adminMessages ? (
+                        <tr className="dm-admin-empty-row">
+                          <td colSpan={4}>Saved messages could not be loaded.</td>
+                        </tr>
+                      ) : savedMessages.map((message) => (
+                        <tr key={message.id}>
+                          <td data-label="Time">{formatAdminTimestamp(message.timestamp)}</td>
+                          <th scope="row" data-label="From">{message.senderName}</th>
+                          <td data-label="To">{message.recipientName}</td>
+                          <td data-label="Message">{message.text}</td>
+                        </tr>
+                      ))}
+                      {adminMessages && savedMessages.length === 0 && (
+                        <tr className="dm-admin-empty-row">
+                          <td colSpan={4}>
+                            {adminMessagesSearch.trim()
+                              ? 'No messages match that search.'
+                              : 'No saved messages yet. New conversations will appear here after they are sent.'}
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
+                </section>
+                {renderPagination(
+                  'saved messages',
+                  messagePage,
+                  messageTotalPages,
+                  messageTotal,
+                  messagePageSize,
+                  setAdminMessagePage,
+                  adminMessagesLoading
+                )}
+              </section>
+            )}
           </>
         ) : (
           <Text className="dm-admin-loading" role="status">Administration data is unavailable.</Text>
@@ -1811,15 +2210,39 @@ function App({ darkMode, onToggleTheme }) {
           </section>
 
           <Card className="dm-auth-card" padding={0}>
-            <form className="dm-auth-form" onSubmit={submitAuthentication}>
+            <form
+              className="dm-auth-form"
+              onSubmit={submitAuthentication}
+              onBlurCapture={(event) => {
+                if (event.target.name === 'name') setDisplayNameTouched(true);
+                if (event.target.name === 'email') setAuthEmailTouched(true);
+                if (['password', 'new-password'].includes(event.target.name)) {
+                  setAuthPasswordTouched(true);
+                }
+                if (event.target.name === 'confirm-password') {
+                  setAuthConfirmPasswordTouched(true);
+                }
+              }}
+              aria-labelledby="auth-form-title"
+            >
               <VStack className="dm-auth-form-heading" gap={2}>
-                <Heading level={2}>
-                  {authMode === 'register' ? 'Create your account' : 'Welcome back'}
+                <Heading level={2} id="auth-form-title">
+                  {authMode === 'register'
+                    ? 'Create your account'
+                    : authMode === 'forgot'
+                      ? 'Reset your password'
+                      : authMode === 'reset'
+                        ? 'Choose a new password'
+                        : 'Welcome back'}
                 </Heading>
                 <Text type="supporting" color="secondary">
                   {authMode === 'register'
                     ? 'Your name and email help your contacts recognize you.'
-                    : 'Sign in to find your contacts and continue.'}
+                    : authMode === 'forgot'
+                      ? 'Enter your email and we’ll send a one-use reset link if an account exists.'
+                      : authMode === 'reset'
+                        ? 'Choose a new password for your account.'
+                        : 'Sign in to find your contacts and continue.'}
                 </Text>
               </VStack>
               {authMode === 'register' && (
@@ -1828,9 +2251,9 @@ function App({ darkMode, onToggleTheme }) {
                   value={displayName}
                   onChange={(value) => {
                     setDisplayName(value);
-                    setDisplayNameTouched(true);
+                    setDisplayNameTouched(false);
                   }}
-                  placeholder="How people will know it’s you"
+                  placeholder="Enter your display name"
                   maxLength={30}
                   autoComplete="name"
                   hasAutoFocus={!isMobileViewport && !inviteToken}
@@ -1844,58 +2267,121 @@ function App({ darkMode, onToggleTheme }) {
                   }
                 />
               )}
-              <TextInput
-                label="Email address"
-                type="email"
-                value={authEmail}
-                onChange={(value) => {
-                  setAuthEmail(value);
-                  setAuthEmailTouched(true);
-                }}
-                placeholder="you@example.com"
-                maxLength={254}
-                autoComplete="email"
-                hasAutoFocus={!isMobileViewport && (authMode === 'login' || Boolean(inviteToken))}
-                isDisabled={authSubmitting}
-                isRequired
-                htmlName="email"
-                enterKeyHint="next"
-                inputMode="email"
-                status={
-                  authEmailTouched && !authEmail.trim()
-                    ? { type: 'error', message: 'Enter your email address.' }
-                    : authEmailTouched && !authEmail.includes('@')
-                      ? { type: 'error', message: 'Enter an email address in the format you@example.com.' }
+              {authMode !== 'reset' && (
+                <TextInput
+                  label="Email address"
+                  type="email"
+                  value={authEmail}
+                  onChange={(value) => {
+                    setAuthEmail(value);
+                    setAuthEmailTouched(false);
+                  }}
+                  placeholder="name@example.com"
+                  maxLength={254}
+                  autoComplete={authMode === 'login' ? 'username' : 'email'}
+                  autoCapitalize="none"
+                  hasAutoCorrect={false}
+                  hasSpellCheck={false}
+                  hasAutoFocus={!isMobileViewport && (authMode !== 'register' || Boolean(inviteToken))}
+                  isDisabled={authSubmitting}
+                  isRequired
+                  htmlName="email"
+                  enterKeyHint="next"
+                  inputMode="email"
+                  status={
+                    authEmailTouched && !authEmail.trim()
+                      ? { type: 'error', message: 'Enter your email address.' }
+                      : authEmailTouched && !authEmail.includes('@')
+                        ? { type: 'error', message: 'Enter an email address in the format you@example.com.' }
+                        : undefined
+                  }
+                />
+              )}
+              {authMode !== 'forgot' && (
+                <AuthPasswordField
+                  label={authMode === 'reset' ? 'New password' : 'Password'}
+                  value={authPassword}
+                  onChange={(value) => {
+                    setAuthPassword(value);
+                    setAuthPasswordTouched(false);
+                  }}
+                  placeholder={
+                    authMode === 'login'
+                      ? 'Enter your password'
+                      : authMode === 'register'
+                        ? 'Create a password'
+                        : 'Create a new password'
+                  }
+                  minLength={['register', 'reset'].includes(authMode)
+                    ? PASSWORD_MIN_LENGTH
+                    : undefined}
+                  maxLength={PASSWORD_MAX_LENGTH}
+                  autoComplete={['register', 'reset'].includes(authMode)
+                    ? 'new-password'
+                    : 'current-password'}
+                  description={['register', 'reset'].includes(authMode)
+                    ? PASSWORD_POLICY_MESSAGE
+                    : undefined}
+                  isVisible={showAuthPassword}
+                  onToggleVisibility={() => setShowAuthPassword((visible) => !visible)}
+                  isDisabled={authSubmitting}
+                  htmlName={authMode === 'reset' ? 'new-password' : 'password'}
+                  enterKeyHint="next"
+                  status={
+                    authPasswordTouched && !authPassword
+                      ? { type: 'error', message: 'Enter your password.' }
+                      : authPasswordTouched
+                        && ['register', 'reset'].includes(authMode)
+                        && !meetsPasswordPolicy(authPassword)
+                        ? { type: 'error', message: getPasswordPolicyError(authPassword) }
+                        : undefined
+                  }
+                />
+              )}
+              {['register', 'reset'].includes(authMode) && (
+                <AuthPasswordField
+                  label="Confirm password"
+                  value={authConfirmPassword}
+                  onChange={(value) => {
+                    setAuthConfirmPassword(value);
+                    setAuthConfirmPasswordTouched(false);
+                  }}
+                  placeholder={authMode === 'reset'
+                    ? 'Re-enter your new password'
+                    : 'Re-enter your password'}
+                  maxLength={PASSWORD_MAX_LENGTH}
+                  autoComplete="new-password"
+                  isVisible={showAuthConfirmPassword}
+                  onToggleVisibility={() => setShowAuthConfirmPassword((visible) => !visible)}
+                  isDisabled={authSubmitting}
+                  htmlName="confirm-password"
+                  enterKeyHint="go"
+                  status={
+                    authConfirmPasswordTouched
+                    && authPassword !== authConfirmPassword
+                      ? { type: 'error', message: 'Passwords do not match.' }
                       : undefined
-                }
-              />
-              <TextInput
-                label="Password"
-                type="password"
-                value={authPassword}
-                onChange={(value) => {
-                  setAuthPassword(value);
-                  setAuthPasswordTouched(true);
-                }}
-                placeholder={authMode === 'register' ? 'At least 12 characters' : 'Your password'}
-                minLength={authMode === 'register' ? 12 : undefined}
-                maxLength={128}
-                autoComplete={authMode === 'register' ? 'new-password' : 'current-password'}
-                isDisabled={authSubmitting}
-                isRequired
-                htmlName="password"
-                enterKeyHint="go"
-                status={
-                  authPasswordTouched && !authPassword
-                    ? { type: 'error', message: 'Enter your password.' }
-                    : authPasswordTouched && authMode === 'register' && authPassword.length < 12
-                      ? { type: 'error', message: 'Use at least 12 characters.' }
-                      : undefined
-                }
-              />
-              {authNotice && <Text className="dm-auth-notice" role="alert">{authNotice}</Text>}
+                  }
+                />
+              )}
+              {authNotice && (
+                <Text
+                  className={`dm-auth-notice${authNoticeKind === 'status' ? ' is-status' : ''}`}
+                  role={authNoticeKind === 'status' ? 'status' : 'alert'}
+                >
+                  {authNotice}
+                </Text>
+              )}
               <Button
-                label={authMode === 'register' ? 'Create account' : 'Sign in'}
+                label={
+                  authMode === 'register'
+                    ? 'Create account'
+                    : authMode === 'forgot'
+                      ? 'Send reset link'
+                      : authMode === 'reset'
+                        ? 'Save new password'
+                        : 'Sign in'
+                }
                 variant="primary"
                 type="submit"
                 width="100%"
@@ -1904,27 +2390,83 @@ function App({ darkMode, onToggleTheme }) {
                 }
                 isLoading={authSubmitting}
               >
-                {authMode === 'register' ? 'Create account' : 'Sign in'}
+                {authMode === 'register'
+                  ? 'Create account'
+                  : authMode === 'forgot'
+                    ? 'Send reset link'
+                    : authMode === 'reset'
+                      ? 'Save new password'
+                      : 'Sign in'}
               </Button>
-              <HStack className="dm-auth-switch" gap={2} align="center">
-                <Text type="supporting" color="secondary">
-                  {authMode === 'register' ? 'Already have an account?' : 'New to Realtime Lab?'}
-                </Text>
+              {googleSignInEnabled && ['login', 'register'].includes(authMode) && (
+                <a
+                  className="dm-auth-google"
+                  href={`/api/auth/google${inviteToken ? `?invite=${encodeURIComponent(inviteToken)}` : ''}`}
+                >
+                  {authMode === 'login' ? 'Sign in with Google' : 'Continue with Google'}
+                </a>
+              )}
+              {authMode === 'login' && (
                 <Button
-                  label={authMode === 'register' ? 'Switch to sign in' : 'Create an account'}
+                  label="Forgot password"
                   variant="ghost"
                   size="sm"
+                  type="button"
                   onClick={() => {
-                    setAuthMode((mode) => mode === 'register' ? 'login' : 'register');
+                    setAuthMode('forgot');
                     setAuthNotice('');
+                    setAuthNoticeKind('error');
+                    setShowAuthPassword(false);
+                    setShowAuthConfirmPassword(false);
                   }}
                 >
-                  {authMode === 'register' ? 'Sign in' : 'Create account'}
+                  Forgot password?
                 </Button>
-              </HStack>
+              )}
+              {['login', 'register'].includes(authMode) ? (
+                <HStack className="dm-auth-switch" gap={2} align="center">
+                  <Text type="supporting" color="secondary">
+                    {authMode === 'register' ? 'Already have an account?' : 'New to Realtime Lab?'}
+                  </Text>
+                  <Button
+                    label={authMode === 'register' ? 'Switch to sign in' : 'Create an account'}
+                    variant="ghost"
+                    size="sm"
+                    type="button"
+                    onClick={() => {
+                      setAuthMode((mode) => mode === 'register' ? 'login' : 'register');
+                      setAuthConfirmPassword('');
+                      setAuthConfirmPasswordTouched(false);
+                      setShowAuthPassword(false);
+                      setShowAuthConfirmPassword(false);
+                      setAuthNotice('');
+                      setAuthNoticeKind('error');
+                    }}
+                  >
+                    {authMode === 'register' ? 'Sign in' : 'Create account'}
+                  </Button>
+                </HStack>
+              ) : (
+                <Button
+                  label="Back to sign in"
+                  variant="ghost"
+                  size="sm"
+                  type="button"
+                  onClick={() => {
+                    setAuthMode('login');
+                    setAuthPassword('');
+                    setAuthConfirmPassword('');
+                    setShowAuthPassword(false);
+                    setShowAuthConfirmPassword(false);
+                    setAuthNotice('');
+                    setAuthNoticeKind('error');
+                  }}
+                >
+                  Back to sign in
+                </Button>
+              )}
               <Text className="dm-auth-footnote" type="supporting" color="secondary">
-                Email delivery, account verification, and password recovery are not configured.
-                Invitation links must be shared directly.
+                Passwords are protected with a one-way hash. Reset links expire after 15 minutes.
               </Text>
             </form>
           </Card>
@@ -1959,7 +2501,7 @@ function App({ darkMode, onToggleTheme }) {
     <section className="dm-app-frame">
       <section className="dm-chat-window">
         <section
-          className={`dm-chat-shell${contactsCollapsed ? ' is-contacts-collapsed' : ''}${mobileContactsOpen ? ' is-mobile-contacts-open' : ''}`}
+          className={`dm-chat-shell${contactsCollapsed ? ' is-contacts-collapsed' : ''}${mobileContactsOpen ? ' is-mobile-contacts-open' : ''}${adminView ? ' is-admin-view' : ''}`}
         >
           <nav className="dm-primary-rail" aria-label="Workspace navigation">
             <a className="dm-primary-brand" href="/" aria-label="Realtime Lab">
@@ -2001,7 +2543,10 @@ function App({ darkMode, onToggleTheme }) {
                 isDisabled={voiceCall.status !== 'idle'}
                 className={`dm-primary-nav-button${adminView ? ' is-current' : ''}`}
                 icon={<Icon name="shield" />}
-                onClick={() => setAdminView(true)}
+                onClick={() => {
+                  setAdminView(true);
+                  setMobileContactsOpen(false);
+                }}
               />
             )}
             <footer className="dm-primary-rail-footer">

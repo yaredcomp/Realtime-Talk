@@ -267,6 +267,21 @@ a {
   flex-wrap: wrap;
 }
 
+.dm-auth-google {
+  display: flex;
+  justify-content: center;
+  padding: var(--spacing-3) var(--spacing-4);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-element);
+  color: var(--color-text-primary);
+  text-decoration: none;
+}
+
+.dm-auth-google:focus-visible {
+  outline: 0.15rem solid var(--color-text-accent);
+  outline-offset: var(--spacing-1);
+}
+
 .dm-auth-notice,
 .dm-notice {
   padding: var(--spacing-3) var(--spacing-4);
@@ -274,6 +289,12 @@ a {
   border-radius: var(--radius-element);
   background: var(--color-error-muted);
   color: var(--color-text-error);
+}
+
+.dm-auth-notice.is-status {
+  border-color: var(--color-border-green);
+  background: var(--color-background-green);
+  color: var(--color-text-green);
 }
 
 .dm-auth-footnote {
@@ -321,6 +342,16 @@ a {
   grid-template-columns: 4.5rem minmax(17rem, 20rem) minmax(0, 1fr);
   overflow: hidden;
   background: var(--color-background-surface);
+}
+
+.dm-chat-shell.is-admin-view,
+.dm-chat-shell.is-admin-view.is-contacts-collapsed {
+  grid-template-columns: 4.5rem minmax(0, 1fr);
+}
+
+.dm-chat-shell.is-admin-view .dm-sidebar,
+.dm-chat-shell.is-admin-view .dm-sidebar-backdrop {
+  display: none;
 }
 
 .dm-primary-rail {
@@ -764,26 +795,41 @@ a {
 }
 
 .dm-admin-table-wrap {
+  width: 100%;
+  min-width: 0;
   max-width: 100%;
-  overflow: auto;
-  overscroll-behavior: contain;
   border: var(--border-width) solid var(--color-border);
   border-radius: var(--radius-element);
   background: var(--color-background-surface);
   container-type: inline-size;
 }
 
-.dm-admin-collection-wrap {
-  max-height: min(25rem, 55vh);
+.dm-admin-navigation {
+  padding-bottom: var(--spacing-3);
+  border-bottom: var(--border-width) solid var(--color-border);
 }
 
-.dm-admin-table-wrap:focus-visible {
-  outline: 0.15rem solid var(--color-text-accent);
-  outline-offset: 0.15rem;
+.dm-admin-view-tabs,
+.dm-admin-section-tools {
+  flex-wrap: wrap;
+}
+
+.dm-admin-section-tools {
+  gap: var(--spacing-3);
+}
+
+.dm-admin-search-input {
+  min-width: min(100%, 18rem);
+  flex: 1 1 18rem;
+}
+
+.dm-admin-table-wrap.dm-admin-collection-wrap {
+  max-height: none;
 }
 
 .dm-admin-table {
   width: 100%;
+  table-layout: fixed;
   border-collapse: separate;
   border-spacing: 0;
   color: var(--color-text-primary);
@@ -793,21 +839,29 @@ a {
 
 .dm-admin-table th,
 .dm-admin-table td {
+  min-width: 0;
   padding: var(--spacing-3) var(--spacing-4);
   border-bottom: var(--border-width) solid var(--color-border);
   text-align: start;
   vertical-align: middle;
+  overflow-wrap: anywhere;
 }
 
-.dm-admin-table thead {
-  position: sticky;
-  z-index: 1;
-  inset-block-start: 0;
-  background: var(--color-background-surface);
+.dm-admin-table th {
+  font-weight: 600;
 }
 
-.dm-admin-table thead th,
-.dm-admin-system-table tbody th {
+.dm-admin-summary-table th,
+.dm-admin-summary-table td {
+  width: 25%;
+}
+
+.dm-admin-summary-table th {
+  color: var(--color-text-secondary);
+  font-weight: 500;
+}
+
+.dm-admin-summary-table td {
   font-weight: 600;
 }
 
@@ -823,31 +877,99 @@ a {
   border-bottom: 0;
 }
 
-.dm-admin-users-table,
-.dm-admin-audit-table,
-.dm-admin-messages-table {
-  min-width: 54rem;
-}
-
-.dm-admin-users-table tbody th,
-.dm-admin-audit-table tbody th,
-.dm-admin-messages-table tbody th {
-  font-weight: 600;
-}
-
 .dm-admin-audit-table td:last-child,
 .dm-admin-messages-table td:last-child {
   max-width: 20rem;
-  overflow-wrap: anywhere;
   white-space: normal;
 }
 
 .dm-admin-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
   gap: var(--spacing-4);
 }
 
 .dm-admin-row-actions {
-  white-space: nowrap;
+  flex-wrap: wrap;
+}
+
+.dm-admin-empty-row td {
+  color: var(--color-text-secondary);
+}
+
+@container (width < 40rem) {
+  .dm-admin-summary-table tbody tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
+  }
+
+  .dm-admin-summary-table tbody th,
+  .dm-admin-summary-table tbody td {
+    display: block;
+    width: auto;
+  }
+
+  .dm-admin-collection-wrap .dm-admin-table,
+  .dm-admin-collection-wrap .dm-admin-table tbody {
+    display: block;
+    width: 100%;
+  }
+
+  .dm-admin-collection-wrap .dm-admin-table thead {
+    display: none;
+  }
+
+  .dm-admin-collection-wrap .dm-admin-table tbody {
+    display: grid;
+  }
+
+  .dm-admin-collection-wrap .dm-admin-table tbody tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--spacing-2) var(--spacing-4);
+    padding: var(--spacing-3) var(--spacing-4);
+    border-bottom: var(--border-width) solid var(--color-border);
+  }
+
+  .dm-admin-collection-wrap .dm-admin-table tbody td,
+  .dm-admin-collection-wrap .dm-admin-table tbody th {
+    display: grid;
+    align-content: start;
+    gap: var(--spacing-1);
+    padding: 0;
+    border: 0;
+  }
+
+  .dm-admin-collection-wrap .dm-admin-table tbody td::before,
+  .dm-admin-collection-wrap .dm-admin-table tbody th[data-label]::before {
+    content: attr(data-label);
+    color: var(--color-text-secondary);
+    font-size: var(--font-size-sm);
+    font-weight: 600;
+  }
+
+  .dm-admin-users-table tbody td:last-child,
+  .dm-admin-audit-table tbody td:last-child,
+  .dm-admin-messages-table tbody td:last-child,
+  .dm-admin-collection-wrap .dm-admin-empty-row td {
+    grid-column: 1 / -1;
+  }
+
+  .dm-admin-pagination {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .dm-admin-section-tools {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .dm-admin-search-input {
+    width: 100%;
+  }
 }
 
 .dm-admin-error {
@@ -1560,14 +1682,6 @@ a {
   .dm-admin-row-actions {
     align-items: flex-start;
     flex-direction: column;
-  }
-
-  .dm-admin-table-wrap {
-    max-height: none;
-  }
-
-  .dm-admin-collection-wrap {
-    max-height: 60vh;
   }
 
   .dm-auth-page {

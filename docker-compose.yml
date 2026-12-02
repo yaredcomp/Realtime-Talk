@@ -15,6 +15,12 @@ services:
       ADMIN_EMAILS: ${ADMIN_EMAILS:-admin@example.test}
       TRUST_PROXY: "false"
       STUN_URLS: ${STUN_URLS:-stun:stun.l.google.com:19302}
+      PUBLIC_APP_URL: ${PUBLIC_APP_URL:-}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      GOOGLE_REDIRECT_URI: ${GOOGLE_REDIRECT_URI:-}
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
+      RESEND_FROM_EMAIL: ${RESEND_FROM_EMAIL:-}
   postgres:
     image: postgres:16-alpine
     restart: unless-stopped

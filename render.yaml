@@ -2,6 +2,7 @@ services:
   - type: web
     name: realtime-lab
     runtime: node
+    region: frankfurt
     buildCommand: npm ci --include=dev && npm run build && npm prune --omit=dev
     startCommand: npm start
     healthCheckPath: /readyz
@@ -11,11 +12,25 @@ services:
         value: production
       - key: TRUST_PROXY
         value: "true"
+      # Managed Render Postgres connection string; schema migrations run at startup.
       - key: DATABASE_URL
         fromDatabase:
           name: realtime-lab-db
           property: connectionString
+      # Set your first admin email here, then register an account with that email.
       - key: ADMIN_EMAILS
+        sync: false
+      - key: PUBLIC_APP_URL
+        sync: false
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: GOOGLE_CLIENT_SECRET
+        sync: false
+      - key: GOOGLE_REDIRECT_URI
+        sync: false
+      - key: RESEND_API_KEY
+        sync: false
+      - key: RESEND_FROM_EMAIL
         sync: false
       - key: STUN_URLS
         value: stun:stun.l.google.com:19302
@@ -28,6 +43,7 @@ services:
 
 databases:
   - name: realtime-lab-db
+    region: frankfurt
     databaseName: realtime_lab
     user: realtime_lab_user
     plan: 0.1c-256mb

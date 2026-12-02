@@ -12,8 +12,24 @@ const os = require('node:os');
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 require('dotenv').config();
-const { AuthStore, AuthStoreError, SESSION_TTL_MS, hashToken } = require('./lib/auth-store');
+const { PASSWORD_POLICY_MESSAGE } = require('./lib/password-policy');
+const {
+  AuthStore,
+  AuthStoreError,
+  normalizeEmail,
+  PASSWORD_RESET_TTL_MS,
+  SESSION_TTL_MS,
+  hashToken,
+} = require('./lib/auth-store');
 const { PostgresAuthStore } = require('./lib/postgres-auth-store');
+const {
+  GOOGLE_OAUTH_STATE_TTL_MS,
+  createGoogleAuthorization,
+  createGoogleOAuthClient,
+  getGoogleOAuthConfig,
+  safeEqual,
+  verifyGoogleAuthorization,
+} = require('./lib/google-oauth');
 
 const app = express();
 const certPath = process.env.HTTPS_CERT_PATH;
@@ -36,6 +52,56 @@ if (!Number.isInteger(PORT) || PORT < 0 || PORT > 65535) {
   throw new Error('PORT must be an integer between 0 and 65535');
 }
 const HOST = '0.0.0.0';
+const googleOAuthConfig = getGoogleOAuthConfig();
+const googleOAuthClient = createGoogleOAuthClient(googleOAuthConfig);
+
+function getPublicAppUrl(env = process.env) {
+  const configuredUrl = env.PUBLIC_APP_URL;
+  if (!configuredUrl) {
+    if (env.NODE_ENV === 'production') {
+      throw new Error('PUBLIC_APP_URL is required in production');
+    }
+    const address = server.address();
+    const port = address && typeof address === 'object' ? address.port : PORT;
+    return `${protocol}://localhost:${port}`;
+  }
+
+  let url;
+  try {
+    url = new URL(configuredUrl);
+  } catch {
+    throw new Error('PUBLIC_APP_URL must be an absolute URL');
+  }
+  if (
+    url.username
+    || url.password
+    || url.pathname !== '/'
+    || url.search
+    || url.hash
+    || (env.NODE_ENV === 'production' && url.protocol !== 'https:')
+  ) {
+    throw new Error('PUBLIC_APP_URL must be an origin and use HTTPS in production');
+  }
+  return url.origin;
+}
+
+function getResendConfig(env = process.env) {
+  const apiKey = env.RESEND_API_KEY || '';
+  const from = env.RESEND_FROM_EMAIL || '';
+  const configuredValues = [apiKey, from].filter(Boolean).length;
+  if (configuredValues > 0 && configuredValues < 2) {
+    throw new Error('Set RESEND_API_KEY and RESEND_FROM_EMAIL together');
+  }
+  if (!configuredValues) return null;
+  return { apiKey, from };
+}
+
+if (process.env.NODE_ENV === 'production') {
+  getPublicAppUrl();
+  if (!getResendConfig()) {
+    throw new Error('Configure RESEND_API_KEY and RESEND_FROM_EMAIL in production');
+  }
+}
 
 function readUrlList(variable, fallback = []) {
   const value = process.env[variable];
@@ -96,6 +162,8 @@ const io = new Server(server, {
 
 const startedAt = Date.now();
 const SESSION_COOKIE = 'realtime_session';
+const GOOGLE_STATE_COOKIE = 'realtime_google_oauth';
+const GOOGLE_STATE_COOKIE_PATH = '/api/auth/google';
 const knownSocketEvents = new Set([
   'join',
   'open_conversation',
@@ -137,7 +205,9 @@ let shuttingDown = false;
 const AUTH_STORE_ERRORS = {
   INVALID_EMAIL: [400, 'Enter a valid email address.'],
   INVALID_USERNAME: [400, 'Display name must be 1 to 30 characters.'],
-  INVALID_PASSWORD: [400, 'Use a password between 12 and 128 characters.'],
+  INVALID_PASSWORD: [400, PASSWORD_POLICY_MESSAGE],
+  PASSWORD_MISMATCH: [400, 'The passwords do not match.'],
+  INVALID_RESET_TOKEN: [400, 'This reset link is invalid or has expired. Request a new one.'],
   EMAIL_EXISTS: [409, 'An account already uses this email address.'],
   INVALID_INVITATION: [400, 'This invitation link is invalid or has expired.'],
   INVITATION_EMAIL_MISMATCH: [400, 'Use the email address this invitation was sent to.'],
@@ -398,6 +468,45 @@ function sendSessionCookie(res, token) {
   });
 }
 
+function clearGoogleOAuthCookie(res) {
+  res.clearCookie(GOOGLE_STATE_COOKIE, {
+    httpOnly: true,
+    secure: cookieSecure,
+    sameSite: 'lax',
+    path: GOOGLE_STATE_COOKIE_PATH,
+  });
+}
+
+async function sendPasswordResetEmail(to, token) {
+  const config = getResendConfig();
+  if (!config) throw new Error('Password recovery requires Resend configuration');
+  const resetUrl = new URL(getPublicAppUrl());
+  resetUrl.hash = new URLSearchParams({ reset: token }).toString();
+  const response = await fetch('https://api.resend.com/emails', {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${config.apiKey}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      from: config.from,
+      to: [to],
+      subject: 'Reset your Realtime Lab password',
+      text: [
+        'If you have a Realtime Lab account for this email address, use this link to reset its password:',
+        '',
+        resetUrl.href,
+        '',
+        `This link expires in ${PASSWORD_RESET_TTL_MS / 60000} minutes and can only be used once. If you did not request a reset, ignore this email.`,
+      ].join('\n'),
+    }),
+    signal: AbortSignal.timeout(10_000),
+  });
+  if (!response.ok) {
+    throw new Error(`Resend email request failed with status ${response.status}`);
+  }
+}
+
 async function requireAuthentication(req, res, next) {
   const token = readCookie(req.headers.cookie, SESSION_COOKIE);
   const user = await authStore.getSession(token);
@@ -538,10 +647,20 @@ app.get('/metrics', (req, res) => {
 
 app.get('/api/auth/session', apiHandler(async (req, res) => {
   const token = readCookie(req.headers.cookie, SESSION_COOKIE);
-  res.json({ user: publicAccount(await authStore.getSession(token)) });
+  res.json({
+    user: publicAccount(await authStore.getSession(token)),
+    providers: { google: Boolean(googleOAuthClient) },
+  });
 }));
 
 app.post('/api/auth/register', limitAuthAttempts, apiHandler(async (req, res) => {
+  if (
+    !req.body
+    || typeof req.body.password !== 'string'
+    || req.body.password !== req.body.confirmPassword
+  ) {
+    throw new AuthStoreError('PASSWORD_MISMATCH');
+  }
   const result = await authStore.createUser({
     email: req.body && req.body.email,
     username: req.body && req.body.username,
@@ -569,6 +688,147 @@ app.post('/api/auth/login', limitAuthAttempts, apiHandler(async (req, res) => {
   await authStore.recordAudit({ actorId: user.id, event: 'account_signed_in' });
   sendSessionCookie(res, session.token);
   res.json({ user: publicAccount(user) });
+}));
+
+app.get('/api/auth/google', apiHandler(async (req, res) => {
+  if (!googleOAuthClient) {
+    res.status(503).json({ error: 'Google sign-in is not configured.' });
+    return;
+  }
+  const authorization = await createGoogleAuthorization(googleOAuthClient);
+  const invitationToken = typeof req.query.invite === 'string'
+    && req.query.invite.length <= 128
+    ? req.query.invite
+    : '';
+  res.cookie(GOOGLE_STATE_COOKIE, JSON.stringify({
+    state: authorization.state,
+    nonce: authorization.nonce,
+    codeVerifier: authorization.codeVerifier,
+    invitationToken,
+    createdAt: Date.now(),
+  }), {
+    httpOnly: true,
+    secure: cookieSecure,
+    sameSite: 'lax',
+    path: GOOGLE_STATE_COOKIE_PATH,
+    maxAge: GOOGLE_OAUTH_STATE_TTL_MS,
+  });
+  res.redirect(302, authorization.url);
+}));
+
+app.get('/api/auth/google/callback', limitAuthAttempts, apiHandler(async (req, res) => {
+  if (!googleOAuthClient || !googleOAuthConfig) {
+    res.status(503).json({ error: 'Google sign-in is not configured.' });
+    return;
+  }
+  let oauthState;
+  try {
+    oauthState = JSON.parse(readCookie(req.headers.cookie, GOOGLE_STATE_COOKIE) || '');
+  } catch {
+    clearGoogleOAuthCookie(res);
+    res.status(400).json({ error: 'Google sign-in expired. Please try again.' });
+    return;
+  }
+  clearGoogleOAuthCookie(res);
+
+  const returnedState = typeof req.query.state === 'string' ? req.query.state : '';
+  if (
+    typeof req.query.error === 'string'
+    || !oauthState
+    || Date.now() - oauthState.createdAt > GOOGLE_OAUTH_STATE_TTL_MS
+    || !safeEqual(oauthState.state, returnedState)
+  ) {
+    res.status(400).json({ error: 'Google sign-in expired. Please try again.' });
+    return;
+  }
+  if (typeof req.query.code !== 'string' || !req.query.code) {
+    res.status(400).json({ error: 'Google sign-in could not be completed.' });
+    return;
+  }
+
+  const identity = await verifyGoogleAuthorization(
+    googleOAuthClient,
+    googleOAuthConfig.clientId,
+    {
+      code: req.query.code,
+      codeVerifier: oauthState.codeVerifier,
+      nonce: oauthState.nonce,
+    }
+  );
+  const email = normalizeEmail(identity.email);
+  let user = await authStore.getUserByEmail(email);
+  if (!user) {
+    const username = (typeof identity.username === 'string' ? identity.username : '')
+      .replace(/[\u0000-\u001f\u007f]/g, '')
+      .trim()
+      .slice(0, 30) || email.split('@')[0].slice(0, 30) || 'Google user';
+    try {
+      const result = await authStore.createUser({
+        email,
+        username,
+        password: `${crypto.randomBytes(32).toString('base64url')}aA0!`,
+      });
+      user = result.user;
+      await authStore.recordAudit({ actorId: user.id, event: 'account_registered' });
+    } catch (error) {
+      if (!(error instanceof AuthStoreError) || error.code !== 'EMAIL_EXISTS') throw error;
+      user = await authStore.getUserByEmail(email);
+    }
+  }
+  if (!user || user.status !== 'active') {
+    res.status(403).json({ error: 'This account cannot sign in.' });
+    return;
+  }
+
+  const session = await authStore.createSession(user.id);
+  await authStore.recordAudit({ actorId: user.id, event: 'account_signed_in' });
+  sendSessionCookie(res, session.token);
+  const redirectUrl = new URL(getPublicAppUrl());
+  if (
+    typeof oauthState.invitationToken === 'string'
+    && oauthState.invitationToken.length >= 32
+    && oauthState.invitationToken.length <= 128
+  ) {
+    redirectUrl.searchParams.set('invite', oauthState.invitationToken);
+  }
+  res.redirect(303, redirectUrl.href);
+}));
+
+app.post('/api/auth/forgot-password', limitAuthAttempts, apiHandler(async (req, res) => {
+  if (!getResendConfig()) {
+    res.status(503).json({ error: 'Password recovery is not available right now.' });
+    return;
+  }
+  const email = normalizeEmail(req.body && req.body.email);
+  const reset = await authStore.createPasswordResetToken(email);
+  const token = reset ? reset.token : crypto.randomBytes(32).toString('base64url');
+  await sendPasswordResetEmail(email, token);
+  if (reset) {
+    const user = await authStore.getUserByEmail(email);
+    await authStore.recordAudit({
+      actorId: user ? user.id : null,
+      event: 'password_reset_requested',
+    });
+  }
+  res.status(202).json({
+    message: 'If an account exists for that email, a password reset link will arrive shortly.',
+  });
+}));
+
+app.post('/api/auth/reset-password', limitAuthAttempts, apiHandler(async (req, res) => {
+  if (
+    !req.body
+    || typeof req.body.password !== 'string'
+    || req.body.password !== req.body.confirmPassword
+  ) {
+    throw new AuthStoreError('PASSWORD_MISMATCH');
+  }
+  const userId = await authStore.resetPassword(req.body.token, req.body.password);
+  await authStore.recordAudit({
+    actorId: userId,
+    event: 'password_reset_completed',
+  });
+  res.json({ message: 'Your password has been updated. Sign in with your new password.' });
 }));
 
 app.post('/api/auth/logout', apiHandler(async (req, res) => {
@@ -677,8 +937,25 @@ app.get('/api/admin/messages', requireAuthentication, requireAdmin, apiHandler(a
     res.status(400).json({ error: 'Page must be a positive whole number.' });
     return;
   }
+  const requestedSearch = req.query.search === undefined ? '' : req.query.search;
+  if (typeof requestedSearch !== 'string' || requestedSearch.length > 100) {
+    res.status(400).json({ error: 'Search must be 100 characters or fewer.' });
+    return;
+  }
+  const search = requestedSearch.trim();
   const page = Number(requestedPage);
-  const pageSize = 50;
+  const requestedLimit = req.query.limit === undefined ? '5' : req.query.limit;
+  if (
+    typeof requestedLimit !== 'string'
+    || !/^\d+$/.test(requestedLimit)
+    || !Number.isSafeInteger(Number(requestedLimit))
+    || Number(requestedLimit) < 1
+    || Number(requestedLimit) > 50
+  ) {
+    res.status(400).json({ error: 'Page size must be a whole number between 1 and 50.' });
+    return;
+  }
+  const pageSize = Number(requestedLimit);
   const offset = (page - 1) * pageSize;
   if (!Number.isSafeInteger(page) || page < 1 || !Number.isSafeInteger(offset)) {
     res.status(400).json({ error: 'Page must be a positive whole number.' });
@@ -690,12 +967,13 @@ app.get('/api/admin/messages', requireAuthentication, requireAdmin, apiHandler(a
     event: 'admin_messages_viewed',
     details: { page },
   });
-  const result = await authStore.listMessages(pageSize, offset);
+  const result = await authStore.listMessages(pageSize, offset, search);
   res.json({
     page,
     pageSize,
     total: result.total,
     totalPages: Math.max(1, Math.ceil(result.total / pageSize)),
+    search,
     messages: result.messages,
   });
 }));
