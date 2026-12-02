@@ -902,7 +902,7 @@ a {
 }
 
 .dm-admin-audit-table td:last-child,
-.dm-admin-messages-table td:last-child {
+.dm-admin-messages-table td[data-label="Message"] {
   max-width: 20rem;
   white-space: normal;
 }

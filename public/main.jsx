@@ -455,13 +455,13 @@ function App({ darkMode, onToggleTheme }) {
   const [editingMessageId, setEditingMessageId] = useState(null);
   const [editDraft, setEditDraft] = useState('');
   const [editSubmitting, setEditSubmitting] = useState(false);
-  const [exportConversation, setExportConversation] = useState(null);
-  const [exportLoading, setExportLoading] = useState(false);
   const [search, setSearch] = useState('');
   const [notice, setNotice] = useState('');
   const [adminView, setAdminView] = useState(false);
   const [adminOverview, setAdminOverview] = useState(null);
   const [adminMessages, setAdminMessages] = useState(null);
+  const [adminExportConversation, setAdminExportConversation] = useState(null);
+  const [adminExportMessageId, setAdminExportMessageId] = useState(null);
   const [adminSection, setAdminSection] = useState('overview');
   const [adminUsersSearch, setAdminUsersSearch] = useState('');
   const [adminUsersPage, setAdminUsersPage] = useState(1);
@@ -532,7 +532,7 @@ function App({ darkMode, onToggleTheme }) {
   const mobileContactsRef = useRef(null);
   const mobileContactsWasOpenRef = useRef(false);
   const adminDialogRef = useRef(null);
-  const exportDialogRef = useRef(null);
+  const adminExportDialogRef = useRef(null);
 
   const currentMessages = selectedPeer
     ? messagesByPeer[selectedPeer.id] || []
@@ -785,10 +785,11 @@ function App({ darkMode, onToggleTheme }) {
   }, [messageFontFamily, messageFontSize]);
 
   useEffect(() => {
-    if (exportConversation && !exportDialogRef.current?.open) {
-      exportDialogRef.current?.showModal();
-    }
-  }, [exportConversation]);
+    const dialog = adminExportDialogRef.current;
+    if (!dialog) return;
+    if (adminExportConversation && !dialog.open) dialog.showModal();
+    else if (!adminExportConversation && dialog.open) dialog.close();
+  }, [adminExportConversation]);
 
   useEffect(() => {
     if (!mobileContactsOpen) return undefined;
@@ -1769,6 +1770,8 @@ function App({ darkMode, onToggleTheme }) {
       await requestApi('/api/auth/logout', { method: 'POST', body: {} });
       setAuthUser(null);
       setAdminView(false);
+      setAdminExportConversation(null);
+      setAdminExportMessageId(null);
       setUser(null);
       setUsers([]);
       setInvitations([]);
@@ -1842,30 +1845,31 @@ function App({ darkMode, onToggleTheme }) {
     }
   }
 
-  async function openConversationExport() {
-    if (!selectedPeer || exportLoading) return;
-    setExportLoading(true);
-    setExportConversation(null);
+  async function openAdminConversationExport(message) {
+    if (adminExportMessageId || !message.senderId || !message.recipientId) return;
+    setAdminExportMessageId(message.id);
+    setAdminExportConversation(null);
+    setAdminError('');
     try {
       const payload = await requestApi(
-        `/api/conversations/${encodeURIComponent(selectedPeer.id)}/export`
+        `/api/admin/conversations/${encodeURIComponent(message.senderId)}/${encodeURIComponent(message.recipientId)}/export`
       );
-      setExportConversation(payload);
+      setAdminExportConversation(payload);
     } catch (error) {
-      setNotice(`Could not load the full conversation: ${error.message}`);
+      setAdminError(`Could not load the full conversation: ${error.message}`);
     } finally {
-      setExportLoading(false);
+      setAdminExportMessageId(null);
     }
   }
 
-  function downloadConversation() {
-    if (!exportConversation) return;
-    const names = exportConversation.participants.map((participant) => participant.username);
+  function downloadAdminConversation() {
+    if (!adminExportConversation) return;
+    const names = adminExportConversation.participants.map((participant) => participant.username);
     const transcript = [
       `Conversation between ${names.join(' and ')}`,
-      `Exported ${new Date().toLocaleString()}`,
+      `Exported by administrator ${new Date().toLocaleString()}`,
       '',
-      ...exportConversation.messages.flatMap((message) => [
+      ...adminExportConversation.messages.flatMap((message) => [
         `[${new Date(message.timestamp).toLocaleString()}] ${message.username}:`,
         message.text,
         '',
@@ -1876,8 +1880,10 @@ function App({ darkMode, onToggleTheme }) {
     const link = document.createElement('a');
     link.href = objectUrl;
     link.download = `conversation-${names.join('-').replace(/[^a-z0-9-]/gi, '_')}.txt`;
+    document.body.append(link);
     link.click();
-    window.setTimeout(() => URL.revokeObjectURL(objectUrl), 0);
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
   }
 
   function updateDraft(value) {
@@ -2382,16 +2388,17 @@ function App({ darkMode, onToggleTheme }) {
                         <th scope="col">From</th>
                         <th scope="col">To</th>
                         <th scope="col">Message</th>
+                        <th scope="col">Conversation</th>
                       </tr>
                     </thead>
                     <tbody>
                       {adminMessagesLoading && !adminMessages ? (
                         <tr className="dm-admin-empty-row">
-                          <td colSpan={4}>Loading saved messages…</td>
+                          <td colSpan={5}>Loading saved messages…</td>
                         </tr>
                       ) : !adminMessages ? (
                         <tr className="dm-admin-empty-row">
-                          <td colSpan={4}>Saved messages could not be loaded.</td>
+                          <td colSpan={5}>Saved messages could not be loaded.</td>
                         </tr>
                       ) : savedMessages.map((message) => (
                         <tr key={message.id}>
@@ -2399,11 +2406,28 @@ function App({ darkMode, onToggleTheme }) {
                           <th scope="row" data-label="From">{message.senderName}</th>
                           <td data-label="To">{message.recipientName}</td>
                           <td data-label="Message">{message.text}</td>
+                          <td data-label="Conversation">
+                            {message.senderId && message.recipientId ? (
+                              <Button
+                                label={`View or export conversation between ${message.senderName} and ${message.recipientName}`}
+                                variant="secondary"
+                                size="sm"
+                                isLoading={adminExportMessageId === message.id}
+                                isDisabled={Boolean(adminExportMessageId)}
+                                onClick={() => openAdminConversationExport(message)}
+                                icon={<Icon name="download" />}
+                              >
+                                View / export
+                              </Button>
+                            ) : (
+                              <Text type="supporting" color="secondary">Unavailable for deleted account</Text>
+                            )}
+                          </td>
                         </tr>
                       ))}
                       {adminMessages && savedMessages.length === 0 && (
                         <tr className="dm-admin-empty-row">
-                          <td colSpan={4}>
+                          <td colSpan={5}>
                             {adminMessagesSearch.trim()
                               ? 'No messages match that search.'
                               : 'No saved messages yet. New conversations will appear here after they are sent.'}
@@ -2473,6 +2497,56 @@ function App({ darkMode, onToggleTheme }) {
               </Button>
             </HStack>
           </VStack>
+        </dialog>
+        <dialog
+          ref={adminExportDialogRef}
+          className="dm-export-dialog"
+          aria-labelledby="admin-conversation-export-heading"
+          onClose={() => setAdminExportConversation(null)}
+        >
+          {adminExportConversation && (
+            <VStack gap={4}>
+              <HStack className="dm-export-dialog-heading" justify="between" align="start">
+                <VStack gap={1}>
+                  <Heading level={1} id="admin-conversation-export-heading">Conversation history</Heading>
+                  <Text type="supporting" color="secondary">
+                    {adminExportConversation.participants.map((participant) => participant.username).join(' · ')}
+                    {' · '}{adminExportConversation.messages.length} messages
+                  </Text>
+                </VStack>
+                <Button
+                  label="Close conversation history"
+                  variant="ghost"
+                  size="sm"
+                  isIconOnly
+                  icon={<Icon name="close" />}
+                  onClick={() => adminExportDialogRef.current?.close()}
+                />
+              </HStack>
+              <ol className={`dm-export-message-list dm-message-size-${messageFontSize} dm-message-font-${messageFontFamily}`}>
+                {adminExportConversation.messages.map((message) => (
+                  <li key={message.id} className="dm-export-message">
+                    <Text type="label">{message.username}</Text>
+                    <Text type="supporting" color="secondary">
+                      {new Date(message.timestamp).toLocaleString()}
+                      {message.editedAt ? ' · Edited' : ''}
+                    </Text>
+                    <p>{message.text}</p>
+                  </li>
+                ))}
+              </ol>
+              <HStack justify="end" gap={2}>
+                <Button
+                  label="Download conversation transcript"
+                  variant="primary"
+                  icon={<Icon name="download" />}
+                  onClick={downloadAdminConversation}
+                >
+                  Export transcript
+                </Button>
+              </HStack>
+            </VStack>
+          )}
         </dialog>
       </main>
     );
@@ -2869,6 +2943,8 @@ function App({ darkMode, onToggleTheme }) {
               icon={<Icon name="messages" />}
               onClick={() => {
                 setAdminView(false);
+                setAdminExportConversation(null);
+                setAdminExportMessageId(null);
                 setSelectedPeer(null);
                 selectedPeerId.current = null;
                 setShowChatDuringCall(false);
@@ -3207,21 +3283,6 @@ function App({ darkMode, onToggleTheme }) {
                   )}
                 </HStack>
                 <HStack className="dm-header-actions" gap={2} align="center">
-                  {selectedPeer && (
-                    <Button
-                      label={`View or export your conversation with ${selectedPeer.username}`}
-                      variant="secondary"
-                      size="sm"
-                      className="dm-export-button"
-                      isIconOnly={isPhoneViewport}
-                      isLoading={exportLoading}
-                      isDisabled={exportLoading}
-                      onClick={openConversationExport}
-                      icon={<Icon name="download" />}
-                    >
-                      Conversation
-                    </Button>
-                  )}
                   {selectedPeer && voiceCall.status === 'idle' && (
                     <>
                       <Button
@@ -3444,7 +3505,7 @@ function App({ darkMode, onToggleTheme }) {
                           <Avatar name={selectedPeer.username} size="lg" tooltip={false} />
                           <Heading level={4}>Say hello to {selectedPeer.username}</Heading>
                           <Text type="supporting" color="secondary">
-                            Start a private conversation. You can export the complete history whenever you need it.
+                            Start a private conversation. Conversation history is saved for administrator review.
                           </Text>
                         </VStack>
                       </Card>
@@ -3698,56 +3759,6 @@ function App({ darkMode, onToggleTheme }) {
           <Text role="status">{notice}</Text>
         </Card>
       )}
-      <dialog
-        ref={exportDialogRef}
-        className="dm-export-dialog"
-        aria-labelledby="conversation-export-heading"
-        onClose={() => setExportConversation(null)}
-      >
-        {exportConversation && (
-          <VStack gap={4}>
-            <HStack className="dm-export-dialog-heading" justify="between" align="start">
-              <VStack gap={1}>
-                <Heading level={1} id="conversation-export-heading">Conversation history</Heading>
-                <Text type="supporting" color="secondary">
-                  {exportConversation.participants.map((participant) => participant.username).join(' · ')}
-                  {' · '}{exportConversation.messages.length} messages
-                </Text>
-              </VStack>
-              <Button
-                label="Close conversation history"
-                variant="ghost"
-                size="sm"
-                isIconOnly
-                icon={<Icon name="close" />}
-                onClick={() => exportDialogRef.current?.close()}
-              />
-            </HStack>
-            <ol className={`dm-export-message-list dm-message-size-${messageFontSize} dm-message-font-${messageFontFamily}`}>
-              {exportConversation.messages.map((message) => (
-                <li key={message.id} className="dm-export-message">
-                  <Text type="label">{message.username}</Text>
-                  <Text type="supporting" color="secondary">
-                    {new Date(message.timestamp).toLocaleString()}
-                    {message.editedAt ? ' · Edited' : ''}
-                  </Text>
-                  <p>{message.text}</p>
-                </li>
-              ))}
-            </ol>
-            <HStack justify="end" gap={2}>
-              <Button
-                label="Download conversation transcript"
-                variant="primary"
-                icon={<Icon name="download" />}
-                onClick={downloadConversation}
-              >
-                Export transcript
-              </Button>
-            </HStack>
-          </VStack>
-        )}
-      </dialog>
     </section>
   );
 }

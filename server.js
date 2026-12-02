@@ -869,24 +869,6 @@ app.get('/api/contacts', requireAuthentication, apiHandler(async (req, res) => {
   res.json({ contacts: await getContactUsers(req.user.id) });
 }));
 
-app.get('/api/conversations/:peerId/export', requireAuthentication, apiHandler(async (req, res) => {
-  const peer = (await authStore.getContacts(req.user.id))
-    .find((contact) => contact.id === req.params.peerId);
-  if (!peer) {
-    res.status(404).json({ error: 'That person is not one of your contacts.' });
-    return;
-  }
-  const conversationId = getConversationId(req.user.id, peer.id);
-  const messages = await authStore.listConversationMessages(conversationId, null);
-  res.json({
-    participants: [
-      { id: req.user.id, username: req.user.username },
-      { id: peer.id, username: peer.username },
-    ],
-    messages,
-  });
-}));
-
 app.get('/api/contact-invitations', requireAuthentication, apiHandler(async (req, res) => {
   res.json({ invitations: await authStore.listInvitations(req.user) });
 }));
@@ -1007,6 +989,35 @@ app.get('/api/admin/messages', requireAuthentication, requireAdmin, apiHandler(a
     totalPages: Math.max(1, Math.ceil(result.total / pageSize)),
     search,
     messages: result.messages,
+  });
+}));
+
+app.get('/api/admin/conversations/:userId/:peerId/export', requireAuthentication, requireAdmin, apiHandler(async (req, res) => {
+  const { userId, peerId } = req.params;
+  if (userId === peerId) {
+    res.status(400).json({ error: 'Choose two different conversation participants.' });
+    return;
+  }
+  const users = await authStore.listUsers();
+  const usersById = new Map(users.map((user) => [user.id, user]));
+  const firstUser = usersById.get(userId);
+  const secondUser = usersById.get(peerId);
+  if (!firstUser || !secondUser) {
+    res.status(404).json({ error: 'One or both conversation participants could not be found.' });
+    return;
+  }
+  const messages = await authStore.listConversationMessages(getConversationId(userId, peerId), null);
+  await authStore.recordAudit({
+    actorId: req.user.id,
+    event: 'admin_conversation_viewed',
+    details: { userIds: [userId, peerId], messageCount: messages.length },
+  });
+  res.json({
+    participants: [
+      { id: firstUser.id, username: firstUser.username },
+      { id: secondUser.id, username: secondUser.username },
+    ],
+    messages,
   });
 }));
 
