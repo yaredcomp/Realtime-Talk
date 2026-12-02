@@ -1034,6 +1034,15 @@ a {
   font-size: var(--font-size-xl);
 }
 
+.dm-admin-delete-button {
+  color: var(--color-text-error);
+}
+
+.dm-admin-delete-confirm {
+  background: var(--color-error);
+  color: var(--color-on-error);
+}
+
 .dm-admin-sr-only {
   position: absolute;
   width: 0.0625rem;
@@ -1414,8 +1423,38 @@ a {
 .dm-message.is-own .dm-message-bubble {
   border-color: var(--color-accent);
   border-end-end-radius: var(--radius-inner);
-  background: var(--color-accent);
-  color: var(--color-on-accent);
+  background: color-mix(in srgb, var(--color-accent) 70%, var(--color-on-accent));
+  color: var(--color-on-dark);
+}
+
+.dm-message-size-small .dm-message-bubble,
+.dm-export-message-list.dm-message-size-small .dm-export-message p {
+  font-size: var(--font-size-sm);
+}
+
+.dm-message-size-medium .dm-message-bubble,
+.dm-export-message-list.dm-message-size-medium .dm-export-message p {
+  font-size: var(--font-size-base);
+}
+
+.dm-message-size-large .dm-message-bubble,
+.dm-export-message-list.dm-message-size-large .dm-export-message p {
+  font-size: var(--font-size-lg);
+}
+
+.dm-message-font-figtree .dm-message-bubble,
+.dm-export-message-list.dm-message-font-figtree .dm-export-message p {
+  font-family: var(--font-family-body);
+}
+
+.dm-message-font-serif .dm-message-bubble,
+.dm-export-message-list.dm-message-font-serif .dm-export-message p {
+  font-family: Georgia, "Times New Roman", serif;
+}
+
+.dm-message-font-monospace .dm-message-bubble,
+.dm-export-message-list.dm-message-font-monospace .dm-export-message p {
+  font-family: ui-monospace, "SFMono-Regular", Consolas, monospace;
 }
 
 .dm-message-meta {
@@ -1425,6 +1464,83 @@ a {
 
 .dm-message-meta > :first-child {
   font-variant-numeric: tabular-nums;
+}
+
+.dm-message-edit-form {
+  display: grid;
+  width: min(100%, 34rem);
+  gap: var(--spacing-2);
+}
+
+.dm-message-preference {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spacing-1);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+}
+
+.dm-message-preference select {
+  min-height: 2rem;
+  padding: var(--spacing-1) var(--spacing-2);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-element);
+  background: var(--color-background-surface);
+  color: var(--color-text-primary);
+  font: inherit;
+}
+
+.dm-export-dialog {
+  width: min(48rem, calc(100vw - var(--spacing-8)));
+  max-height: min(86vh, 52rem);
+  overflow: auto;
+  margin: auto;
+  padding: var(--spacing-6);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-container);
+  background: var(--color-background-surface);
+  color: var(--color-text-primary);
+}
+
+.dm-export-dialog:modal {
+  overscroll-behavior: contain;
+}
+
+.dm-export-dialog::backdrop {
+  overflow: hidden;
+  overscroll-behavior: contain;
+  background: color-mix(in srgb, var(--color-text-primary) 38%, transparent);
+}
+
+.dm-export-dialog h1 {
+  margin: 0;
+  font-size: var(--font-size-xl);
+}
+
+.dm-export-dialog-heading {
+  gap: var(--spacing-3);
+}
+
+.dm-export-message-list {
+  display: flex;
+  max-height: 60vh;
+  flex-direction: column;
+  gap: var(--spacing-3);
+  overflow: auto;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.dm-export-message {
+  padding-block: var(--spacing-3);
+  border-bottom: var(--border-width) solid var(--color-border);
+}
+
+.dm-export-message p {
+  margin: var(--spacing-2) 0 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .dm-copy-button {
@@ -1508,6 +1624,7 @@ a {
 
 .dm-composer-toolbar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--spacing-2);
   margin-top: var(--spacing-1);
@@ -1893,24 +2010,39 @@ a {
     padding: var(--spacing-2) var(--spacing-3);
   }
 
+  .dm-message-preference {
+    font-size: var(--font-size-xs);
+  }
+
+  .dm-message-preference select {
+    min-height: 2.5rem;
+  }
+
+  .dm-export-dialog {
+    width: calc(100vw - var(--spacing-4));
+    max-height: 90dvh;
+    padding: var(--spacing-4);
+  }
+
   .dm-composer-area {
     padding: var(--spacing-2) var(--spacing-3) max(var(--spacing-3), env(safe-area-inset-bottom));
   }
 
   .dm-composer {
     display: flex;
-    align-items: flex-end;
+    align-items: stretch;
+    flex-direction: column;
     gap: var(--spacing-2);
   }
 
   .dm-composer-entry {
+    width: 100%;
     min-width: 0;
-    flex: 1;
+    flex: 0 0 auto;
     gap: var(--spacing-2);
   }
 
   .dm-composer-toolbar {
-    order: -1;
     margin-top: 0;
   }
 

@@ -82,6 +82,23 @@ const iconShapes = {
       <path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3" />
     </>
   ),
+  edit: (
+    <>
+      <path d="m4 16.5-.8 4.3 4.3-.8L19.8 7.7a2.1 2.1 0 0 0-3-3L4 16.5Z" />
+      <path d="m14.8 6.7 3 3" />
+    </>
+  ),
+  download: (
+    <>
+      <path d="M12 3v12m-5-5 5 5 5-5" />
+      <path d="M5 17v4h14v-4" />
+    </>
+  ),
+  trash: (
+    <>
+      <path d="M4 7h16M10 11v6m4-6v6M6 7l1 14h10l1-14M9 7V4h6v3" />
+    </>
+  ),
   check: <path d="m5 12 4.5 4.5L19 7" />,
   close: <path d="m6 6 12 12M18 6 6 18" />,
   arrowLeft: <path d="M19 12H5m6 6-6-6 6-6" />,
@@ -287,6 +304,16 @@ function formatUptime(seconds) {
     : `${minutes}m ${seconds % 60}s`;
 }
 
+function readChatPreference(key, allowedValues, fallback) {
+  try {
+    const savedValue = window.localStorage.getItem(key);
+    if (allowedValues.includes(savedValue)) return savedValue;
+  } catch {
+    return fallback;
+  }
+  return fallback;
+}
+
 const ADMIN_PAGE_SIZE = 5;
 const ADMIN_PHONE_PAGE_SIZE = 2;
 
@@ -419,6 +446,17 @@ function App({ darkMode, onToggleTheme }) {
   const [messagesByPeer, setMessagesByPeer] = useState({});
   const [unreadByPeer, setUnreadByPeer] = useState({});
   const [draft, setDraft] = useState('');
+  const [messageFontSize, setMessageFontSize] = useState(() => (
+    readChatPreference('realtime-chat-font-size', ['small', 'medium', 'large'], 'medium')
+  ));
+  const [messageFontFamily, setMessageFontFamily] = useState(() => (
+    readChatPreference('realtime-chat-font-family', ['figtree', 'serif', 'monospace'], 'figtree')
+  ));
+  const [editingMessageId, setEditingMessageId] = useState(null);
+  const [editDraft, setEditDraft] = useState('');
+  const [editSubmitting, setEditSubmitting] = useState(false);
+  const [exportConversation, setExportConversation] = useState(null);
+  const [exportLoading, setExportLoading] = useState(false);
   const [search, setSearch] = useState('');
   const [notice, setNotice] = useState('');
   const [adminView, setAdminView] = useState(false);
@@ -494,6 +532,7 @@ function App({ darkMode, onToggleTheme }) {
   const mobileContactsRef = useRef(null);
   const mobileContactsWasOpenRef = useRef(false);
   const adminDialogRef = useRef(null);
+  const exportDialogRef = useRef(null);
 
   const currentMessages = selectedPeer
     ? messagesByPeer[selectedPeer.id] || []
@@ -737,6 +776,21 @@ function App({ darkMode, onToggleTheme }) {
   }, [currentMessages.length, selectedPeer]);
 
   useEffect(() => {
+    try {
+      window.localStorage.setItem('realtime-chat-font-size', messageFontSize);
+      window.localStorage.setItem('realtime-chat-font-family', messageFontFamily);
+    } catch {
+      setNotice('Your message appearance changes will apply for this visit only.');
+    }
+  }, [messageFontFamily, messageFontSize]);
+
+  useEffect(() => {
+    if (exportConversation && !exportDialogRef.current?.open) {
+      exportDialogRef.current?.showModal();
+    }
+  }, [exportConversation]);
+
+  useEffect(() => {
     if (!mobileContactsOpen) return undefined;
     mobileContactsRef.current?.focus();
     function closeOnEscape(event) {
@@ -897,6 +951,23 @@ function App({ darkMode, onToggleTheme }) {
         const history = current[peerId] || [];
         if (history.some((existing) => existing.id === message.id)) return current;
         return { ...current, [peerId]: [...history, message] };
+      });
+
+      chatSocket.on('message_edited', (message) => {
+        const currentUser = userRef.current;
+        if (!currentUser) return;
+        const peerId = message.userId === currentUser.id
+          ? message.recipientId
+          : message.userId;
+        setMessagesByPeer((current) => {
+          const history = current[peerId] || [];
+          return {
+            ...current,
+            [peerId]: history.map((existing) => (
+              existing.id === message.id ? { ...existing, ...message } : existing
+            )),
+          };
+        });
       });
 
       if (message.userId !== currentUser.id && selectedPeerId.current !== peerId) {
@@ -1507,8 +1578,27 @@ function App({ darkMode, onToggleTheme }) {
     }
   }
 
+  async function deleteAdminUser(userId) {
+    setAdminUpdatingUserId(userId);
+    setAdminError('');
+    try {
+      await requestApi(`/api/admin/users/${encodeURIComponent(userId)}`, {
+        method: 'DELETE',
+      });
+      await refreshAdminOverview();
+    } catch (error) {
+      setAdminError(error.message);
+    } finally {
+      setAdminUpdatingUserId(null);
+    }
+  }
+
   function requestAdminChange(account, changes) {
     setAdminAction({ account, changes });
+  }
+
+  function requestAdminDelete(account) {
+    setAdminAction({ account, action: 'delete' });
   }
 
   function confirmAdminChange() {
@@ -1516,7 +1606,11 @@ function App({ darkMode, onToggleTheme }) {
     if (!pending) return;
     adminDialogRef.current?.close();
     setAdminAction(null);
-    updateAdminUser(pending.account.id, pending.changes);
+    if (pending.action === 'delete') {
+      deleteAdminUser(pending.account.id);
+    } else {
+      updateAdminUser(pending.account.id, pending.changes);
+    }
   }
 
   function formatAdminTimestamp(value) {
@@ -1730,6 +1824,60 @@ function App({ darkMode, onToggleTheme }) {
       sendingRef.current = false;
       setSending(false);
     }
+  }
+
+  async function saveMessageEdit(event) {
+    event.preventDefault();
+    if (!editingMessageId || editSubmitting) return;
+    setEditSubmitting(true);
+    try {
+      await chatSocket.editMessage(editingMessageId, editDraft);
+      setEditingMessageId(null);
+      setEditDraft('');
+      setNotice('');
+    } catch (error) {
+      setNotice(error.message);
+    } finally {
+      setEditSubmitting(false);
+    }
+  }
+
+  async function openConversationExport() {
+    if (!selectedPeer || exportLoading) return;
+    setExportLoading(true);
+    setExportConversation(null);
+    try {
+      const payload = await requestApi(
+        `/api/conversations/${encodeURIComponent(selectedPeer.id)}/export`
+      );
+      setExportConversation(payload);
+    } catch (error) {
+      setNotice(`Could not load the full conversation: ${error.message}`);
+    } finally {
+      setExportLoading(false);
+    }
+  }
+
+  function downloadConversation() {
+    if (!exportConversation) return;
+    const names = exportConversation.participants.map((participant) => participant.username);
+    const transcript = [
+      `Conversation between ${names.join(' and ')}`,
+      `Exported ${new Date().toLocaleString()}`,
+      '',
+      ...exportConversation.messages.flatMap((message) => [
+        `[${new Date(message.timestamp).toLocaleString()}] ${message.username}:`,
+        message.text,
+        '',
+      ]),
+    ].join('\n');
+    const file = new Blob([transcript], { type: 'text/plain;charset=utf-8' });
+    const objectUrl = URL.createObjectURL(file);
+    const link = document.createElement('a');
+    link.href = objectUrl;
+    link.download = `conversation-${names.join('-').replace(/[^a-z0-9-]/gi, '_')}.txt`;
+    link.click();
+    window.setTimeout(() => URL.revokeObjectURL(objectUrl), 0);
   }
 
   function updateDraft(value) {
@@ -2086,6 +2234,18 @@ function App({ darkMode, onToggleTheme }) {
                                 >
                                   {account.status === 'active' ? 'Suspend' : 'Restore'}
                                 </Button>
+                                <Button
+                                  label={`Delete ${account.username}'s account`}
+                                  variant="ghost"
+                                  size="sm"
+                                  className="dm-admin-delete-button"
+                                  isDisabled={rowBusy || protectedAccount}
+                                  isLoading={rowBusy}
+                                  icon={<Icon name="trash" />}
+                                  onClick={() => requestAdminDelete(account)}
+                                >
+                                  Delete
+                                </Button>
                               </HStack>
                             </td>
                           </tr>
@@ -2277,15 +2437,19 @@ function App({ darkMode, onToggleTheme }) {
         >
           <VStack gap={4}>
             <VStack gap={2}>
-              <Heading level={1} id="admin-confirm-heading">Confirm account change</Heading>
+              <Heading level={1} id="admin-confirm-heading">
+                {adminAction?.action === 'delete' ? 'Delete account?' : 'Confirm account change'}
+              </Heading>
               <Text>
-                {adminAction?.changes.status === 'suspended'
-                  ? `Suspend ${adminAction.account.username}? Their sessions will end and they will be signed out.`
-                  : adminAction?.changes.status === 'active'
-                    ? `Restore ${adminAction.account.username}’s account access?`
-                    : adminAction?.changes.role === 'admin'
-                      ? `Grant administrator access to ${adminAction.account.username}?`
-                      : `Remove administrator access from ${adminAction?.account.username}?`}
+                {adminAction?.action === 'delete'
+                  ? `Permanently delete ${adminAction.account.username} and end their active sessions? This cannot be undone.`
+                  : adminAction?.changes?.status === 'suspended'
+                    ? `Suspend ${adminAction.account.username}? Their sessions will end and they will be signed out.`
+                    : adminAction?.changes?.status === 'active'
+                      ? `Restore ${adminAction.account.username}’s account access?`
+                      : adminAction?.changes?.role === 'admin'
+                        ? `Grant administrator access to ${adminAction.account.username}?`
+                        : `Remove administrator access from ${adminAction?.account.username}?`}
               </Text>
             </VStack>
             <HStack justify="end" gap={2}>
@@ -2299,8 +2463,9 @@ function App({ darkMode, onToggleTheme }) {
                 Cancel
               </Button>
               <Button
-                label="Confirm account change"
+                label={adminAction?.action === 'delete' ? 'Confirm account deletion' : 'Confirm account change'}
                 variant="primary"
+                className={adminAction?.action === 'delete' ? 'dm-admin-delete-confirm' : ''}
                 icon={<Icon name="check" />}
                 onClick={confirmAdminChange}
               >
@@ -2662,7 +2827,7 @@ function App({ darkMode, onToggleTheme }) {
 
         <footer className="dm-auth-footer">
           <Text type="supporting" color="secondary">
-            Messages stay in server memory and clear when it restarts. Calls require HTTPS or localhost.
+            Messages are saved on this server. Calls require HTTPS or localhost.
           </Text>
           <a href="/healthz">Service status</a>
         </footer>
@@ -3042,6 +3207,21 @@ function App({ darkMode, onToggleTheme }) {
                   )}
                 </HStack>
                 <HStack className="dm-header-actions" gap={2} align="center">
+                  {selectedPeer && (
+                    <Button
+                      label={`View or export your conversation with ${selectedPeer.username}`}
+                      variant="secondary"
+                      size="sm"
+                      className="dm-export-button"
+                      isIconOnly={isPhoneViewport}
+                      isLoading={exportLoading}
+                      isDisabled={exportLoading}
+                      onClick={openConversationExport}
+                      icon={<Icon name="download" />}
+                    >
+                      Conversation
+                    </Button>
+                  )}
                   {selectedPeer && voiceCall.status === 'idle' && (
                     <>
                       <Button
@@ -3252,7 +3432,11 @@ function App({ darkMode, onToggleTheme }) {
 
             {selectedPeer && !showCallView ? (
               <>
-                <ol className="dm-message-list" ref={messageListRef} aria-live="polite">
+                <ol
+                  className={`dm-message-list dm-message-size-${messageFontSize} dm-message-font-${messageFontFamily}`}
+                  ref={messageListRef}
+                  aria-live="polite"
+                >
                   {currentMessages.length === 0 ? (
                     <li className="dm-message-empty">
                       <Card className="dm-empty-card" padding={6}>
@@ -3260,7 +3444,7 @@ function App({ darkMode, onToggleTheme }) {
                           <Avatar name={selectedPeer.username} size="lg" tooltip={false} />
                           <Heading level={4}>Say hello to {selectedPeer.username}</Heading>
                           <Text type="supporting" color="secondary">
-                            This conversation is only for the two of you. Messages clear when the server restarts.
+                            Start a private conversation. You can export the complete history whenever you need it.
                           </Text>
                         </VStack>
                       </Card>
@@ -3274,13 +3458,70 @@ function App({ darkMode, onToggleTheme }) {
                       >
                         {!ownMessage && <Avatar name={message.username} size="sm" tooltip={false} />}
                         <article className="dm-message-body">
-                          <p className="dm-message-bubble">{message.text}</p>
+                          {editingMessageId === message.id ? (
+                            <form className="dm-message-edit-form" onSubmit={saveMessageEdit}>
+                              <TextArea
+                                label={`Edit message to ${selectedPeer.username}`}
+                                isLabelHidden
+                                value={editDraft}
+                                onChange={setEditDraft}
+                                maxLength={1000}
+                                htmlMaxLength={1000}
+                                rows={3}
+                                autoFocus
+                              />
+                              <HStack gap={2} justify="end">
+                                <Button
+                                  label="Cancel message edit"
+                                  variant="ghost"
+                                  size="sm"
+                                  isDisabled={editSubmitting}
+                                  onClick={() => {
+                                    setEditingMessageId(null);
+                                    setEditDraft('');
+                                  }}
+                                >
+                                  Cancel
+                                </Button>
+                                <Button
+                                  label="Save edited message"
+                                  variant="secondary"
+                                  size="sm"
+                                  type="submit"
+                                  isDisabled={!editDraft.trim() || editSubmitting}
+                                  isLoading={editSubmitting}
+                                >
+                                  Save
+                                </Button>
+                              </HStack>
+                            </form>
+                          ) : (
+                            <p className="dm-message-bubble">{message.text}</p>
+                          )}
                           <HStack className="dm-message-meta" gap={2} align="center">
                             <Text type="supporting" color="secondary">{formatTime(message.timestamp)}</Text>
+                            {message.editedAt && (
+                              <Text type="supporting" color="secondary">Edited</Text>
+                            )}
                             {ownMessage && (
                               <Text type="supporting" color="secondary">
                                 {message.status === 'delivered' ? 'Delivered' : 'Sent'}
                               </Text>
+                            )}
+                            {ownMessage && editingMessageId !== message.id && (
+                              <Button
+                                label={`Edit message: ${message.text.slice(0, 60)}`}
+                                variant="ghost"
+                                size="sm"
+                                className="dm-copy-button"
+                                isIconOnly
+                                icon={<Icon name="edit" />}
+                                onClick={() => {
+                                  setEditingMessageId(message.id);
+                                  setEditDraft(message.text);
+                                  setNotice('');
+                                }}
+                              />
                             )}
                             <Button
                               label={copiedMessageId === message.id ? 'Message copied' : 'Copy message'}
@@ -3382,6 +3623,30 @@ function App({ darkMode, onToggleTheme }) {
                         icon={<Icon name="emoji" />}
                         onClick={() => setEmojiPickerOpen((open) => !open)}
                       />
+                      <label className="dm-message-preference" htmlFor="dm-message-font-size">
+                        Text size
+                        <select
+                          id="dm-message-font-size"
+                          value={messageFontSize}
+                          onChange={(event) => setMessageFontSize(event.target.value)}
+                        >
+                          <option value="small">Small</option>
+                          <option value="medium">Medium</option>
+                          <option value="large">Large</option>
+                        </select>
+                      </label>
+                      <label className="dm-message-preference" htmlFor="dm-message-font-family">
+                        Font
+                        <select
+                          id="dm-message-font-family"
+                          value={messageFontFamily}
+                          onChange={(event) => setMessageFontFamily(event.target.value)}
+                        >
+                          <option value="figtree">Figtree</option>
+                          <option value="serif">Serif</option>
+                          <option value="monospace">Monospace</option>
+                        </select>
+                      </label>
                       <Text className="dm-send-hint" type="supporting" color="secondary">
                         Enter to send · Shift + Enter for a new line
                       </Text>
@@ -3433,6 +3698,56 @@ function App({ darkMode, onToggleTheme }) {
           <Text role="status">{notice}</Text>
         </Card>
       )}
+      <dialog
+        ref={exportDialogRef}
+        className="dm-export-dialog"
+        aria-labelledby="conversation-export-heading"
+        onClose={() => setExportConversation(null)}
+      >
+        {exportConversation && (
+          <VStack gap={4}>
+            <HStack className="dm-export-dialog-heading" justify="between" align="start">
+              <VStack gap={1}>
+                <Heading level={1} id="conversation-export-heading">Conversation history</Heading>
+                <Text type="supporting" color="secondary">
+                  {exportConversation.participants.map((participant) => participant.username).join(' · ')}
+                  {' · '}{exportConversation.messages.length} messages
+                </Text>
+              </VStack>
+              <Button
+                label="Close conversation history"
+                variant="ghost"
+                size="sm"
+                isIconOnly
+                icon={<Icon name="close" />}
+                onClick={() => exportDialogRef.current?.close()}
+              />
+            </HStack>
+            <ol className={`dm-export-message-list dm-message-size-${messageFontSize} dm-message-font-${messageFontFamily}`}>
+              {exportConversation.messages.map((message) => (
+                <li key={message.id} className="dm-export-message">
+                  <Text type="label">{message.username}</Text>
+                  <Text type="supporting" color="secondary">
+                    {new Date(message.timestamp).toLocaleString()}
+                    {message.editedAt ? ' · Edited' : ''}
+                  </Text>
+                  <p>{message.text}</p>
+                </li>
+              ))}
+            </ol>
+            <HStack justify="end" gap={2}>
+              <Button
+                label="Download conversation transcript"
+                variant="primary"
+                icon={<Icon name="download" />}
+                onClick={downloadConversation}
+              >
+                Export transcript
+              </Button>
+            </HStack>
+          </VStack>
+        )}
+      </dialog>
     </section>
   );
 }

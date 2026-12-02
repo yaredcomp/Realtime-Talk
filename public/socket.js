@@ -116,6 +116,10 @@ class ChatSocket {
     });
   }
 
+  editMessage(messageId, text) {
+    return this.request('edit_message', { messageId, text });
+  }
+
   startCall(recipientId, offer, mediaType = 'audio') {
     return this.request('call_start', { recipientId, offer, mediaType });
   }

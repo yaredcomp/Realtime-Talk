@@ -168,6 +168,7 @@ const knownSocketEvents = new Set([
   'join',
   'open_conversation',
   'message',
+  'edit_message',
   'typing',
   'stop_typing',
   'call_start',
@@ -503,7 +504,9 @@ async function sendPasswordResetEmail(to, token) {
     signal: AbortSignal.timeout(10_000),
   });
   if (!response.ok) {
-    throw new Error(`Resend email request failed with status ${response.status}`);
+    const error = new Error(`Resend email request failed with status ${response.status}`);
+    error.status = response.status;
+    throw error;
   }
 }
 
@@ -802,7 +805,18 @@ app.post('/api/auth/forgot-password', limitAuthAttempts, apiHandler(async (req, 
   const email = normalizeEmail(req.body && req.body.email);
   const reset = await authStore.createPasswordResetToken(email);
   const token = reset ? reset.token : crypto.randomBytes(32).toString('base64url');
-  await sendPasswordResetEmail(email, token);
+  try {
+    await sendPasswordResetEmail(email, token);
+  } catch (error) {
+    log('error', 'password_reset_email_delivery_failed', {
+      status: Number.isInteger(error.status) ? error.status : null,
+      error: error.name || 'Error',
+    });
+    res.status(502).json({
+      error: 'We could not send the password reset email. Check the Resend API key and verified sender address, then try again.',
+    });
+    return;
+  }
   if (reset) {
     const user = await authStore.getUserByEmail(email);
     await authStore.recordAudit({
@@ -853,6 +867,24 @@ app.post('/api/auth/logout', apiHandler(async (req, res) => {
 
 app.get('/api/contacts', requireAuthentication, apiHandler(async (req, res) => {
   res.json({ contacts: await getContactUsers(req.user.id) });
+}));
+
+app.get('/api/conversations/:peerId/export', requireAuthentication, apiHandler(async (req, res) => {
+  const peer = (await authStore.getContacts(req.user.id))
+    .find((contact) => contact.id === req.params.peerId);
+  if (!peer) {
+    res.status(404).json({ error: 'That person is not one of your contacts.' });
+    return;
+  }
+  const conversationId = getConversationId(req.user.id, peer.id);
+  const messages = await authStore.listConversationMessages(conversationId, null);
+  res.json({
+    participants: [
+      { id: req.user.id, username: req.user.username },
+      { id: peer.id, username: peer.username },
+    ],
+    messages,
+  });
 }));
 
 app.get('/api/contact-invitations', requireAuthentication, apiHandler(async (req, res) => {
@@ -1039,6 +1071,40 @@ app.patch('/api/admin/users/:id', requireAuthentication, requireAdmin, apiHandle
   res.json({ user: publicAccount(updated) });
 }));
 
+app.delete('/api/admin/users/:id', requireAuthentication, requireAdmin, apiHandler(async (req, res) => {
+  if (req.params.id === req.user.id) {
+    res.status(400).json({ error: 'You cannot delete your own administrator account.' });
+    return;
+  }
+  const accounts = await authStore.listUsers();
+  const target = accounts.find((account) => account.id === req.params.id);
+  if (!target) {
+    res.status(404).json({ error: 'User account not found.' });
+    return;
+  }
+  if (adminEmails.has(target.email.toLowerCase())) {
+    res.status(409).json({ error: 'The configured bootstrap administrator cannot be deleted.' });
+    return;
+  }
+  if (
+    target.status === 'active'
+    && isAdmin(target)
+    && accounts.filter((account) => account.status === 'active' && isAdmin(account)).length <= 1
+  ) {
+    res.status(409).json({ error: 'Keep at least one active administrator account.' });
+    return;
+  }
+  const deleted = await authStore.deleteUser(target.id, req.user.id);
+  if (!deleted) {
+    res.status(404).json({ error: 'User account not found.' });
+    return;
+  }
+  for (const socket of io.sockets.sockets.values()) {
+    if (socket.data.authUser.id === target.id) socket.disconnect(true);
+  }
+  res.json({ success: true });
+}));
+
 app.use('/api', (req, res) => {
   res.status(404).json({ error: 'API route not found.' });
 });
@@ -1171,6 +1237,34 @@ io.on('connection', (socket) => {
       message.status = 'delivered';
       emitToUser(user.id, 'message_status', { messageId: message.id, status: 'delivered' });
     }, 300).unref();
+  });
+
+  onSocket(socket, 'edit_message', async (payload, callback) => {
+    const messageId = payload && payload.messageId;
+    const text = payload && payload.text;
+    if (typeof messageId !== 'string' || messageId.length > 128) {
+      respond(callback, { success: false, error: 'Choose a valid message to edit.' });
+      return;
+    }
+    if (typeof text !== 'string' || text.trim().length < 1) {
+      respond(callback, { success: false, error: 'Message cannot be empty.' });
+      return;
+    }
+    const trimmedText = text.trim();
+    if (trimmedText.length > 1000) {
+      respond(callback, { success: false, error: 'Message too long (max 1000 characters).' });
+      return;
+    }
+    const updatedMessage = await authStore.updateMessage(messageId, user.id, trimmedText);
+    if (!updatedMessage) {
+      respond(callback, { success: false, error: 'You can only edit messages you sent.' });
+      return;
+    }
+    emitToUser(user.id, 'message_edited', updatedMessage);
+    if (updatedMessage.recipientId) {
+      emitToUser(updatedMessage.recipientId, 'message_edited', updatedMessage);
+    }
+    respond(callback, { success: true });
   });
 
   onSocket(socket, 'typing', async (payload) => {
