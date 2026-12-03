@@ -1743,6 +1743,19 @@ function App({ darkMode, onToggleTheme }) {
     }
   }
 
+  async function cancelInvitation(invitationId) {
+    try {
+      await requestApi(`/api/contact-invitations/${invitationId}/cancel`, {
+        method: 'POST',
+        body: {},
+      });
+      await refreshInvitations();
+      setNotice('Invitation cancelled.');
+    } catch (error) {
+      setNotice(error.message);
+    }
+  }
+
   async function signOut() {
     setNotice('');
     if (voiceCallRef.current.status !== 'idle') finishVoiceCall();
@@ -2571,10 +2584,6 @@ function App({ darkMode, onToggleTheme }) {
                 <Icon name="lock" />
                 <Text>Contacts stay private and invitation-only</Text>
               </li>
-              <li>
-                <Icon name="messages" />
-                <Text>Message history is saved for connected contacts</Text>
-              </li>
             </ul>
             {inviteToken && (
               <Text className="dm-invite-context" type="supporting">
@@ -2864,7 +2873,7 @@ function App({ darkMode, onToggleTheme }) {
 
         <footer className="dm-auth-footer">
           <Text type="supporting" color="secondary">
-            Messages are saved on this server. Calls require HTTPS or localhost.
+            Calls require HTTPS or localhost.
           </Text>
           <a href="/healthz">Service status</a>
         </footer>
@@ -3163,9 +3172,15 @@ function App({ darkMode, onToggleTheme }) {
                         <Text type="label">{item.inviteeName || item.email}</Text>
                         <Text type="supporting" color="secondary">Invitation pending</Text>
                       </VStack>
-                      <Text className="dm-pending-mark" type="supporting" aria-label="Pending">
-                        Pending
-                      </Text>
+                      <Button
+                        label={`Cancel invitation to ${item.inviteeName || item.email}`}
+                        variant="ghost"
+                        size="sm"
+                        icon={<Icon name="close" />}
+                        onClick={() => cancelInvitation(item.id)}
+                      >
+                        Cancel
+                      </Button>
                     </li>
                   ))}
                   {invitations.length === 0 && !invitePanelOpen && (
@@ -3468,7 +3483,7 @@ function App({ darkMode, onToggleTheme }) {
                           <Avatar name={selectedPeer.username} size="lg" tooltip={false} />
                           <Heading level={4}>Say hello to {selectedPeer.username}</Heading>
                           <Text type="supporting" color="secondary">
-                            Start a private conversation. Conversation history is saved for administrator review.
+                              Start a private conversation.
                           </Text>
                         </VStack>
                       </Card>
@@ -3619,9 +3634,6 @@ function App({ darkMode, onToggleTheme }) {
                       </Text>
                     </footer>
                   </form>
-                  <Text type="supporting" color="secondary" className="dm-composer-hint">
-                    Message history is saved and can be reviewed by administrators.
-                  </Text>
                 </footer>
               </>
             ) : !showCallView && (
@@ -3647,9 +3659,6 @@ function App({ darkMode, onToggleTheme }) {
                 >
                   Invite a contact
                 </Button>
-                <Text className="dm-transient-note" type="supporting" color="secondary">
-                  Message history is saved on this server and can be reviewed by administrators.
-                </Text>
               </section>
             )}
 
