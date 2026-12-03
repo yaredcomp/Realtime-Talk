@@ -452,9 +452,6 @@ function App({ darkMode, onToggleTheme }) {
   const [messageFontFamily, setMessageFontFamily] = useState(() => (
     readChatPreference('realtime-chat-font-family', ['figtree', 'serif', 'monospace'], 'figtree')
   ));
-  const [editingMessageId, setEditingMessageId] = useState(null);
-  const [editDraft, setEditDraft] = useState('');
-  const [editSubmitting, setEditSubmitting] = useState(false);
   const [search, setSearch] = useState('');
   const [notice, setNotice] = useState('');
   const [adminView, setAdminView] = useState(false);
@@ -952,23 +949,6 @@ function App({ darkMode, onToggleTheme }) {
         const history = current[peerId] || [];
         if (history.some((existing) => existing.id === message.id)) return current;
         return { ...current, [peerId]: [...history, message] };
-      });
-
-      chatSocket.on('message_edited', (message) => {
-        const currentUser = userRef.current;
-        if (!currentUser) return;
-        const peerId = message.userId === currentUser.id
-          ? message.recipientId
-          : message.userId;
-        setMessagesByPeer((current) => {
-          const history = current[peerId] || [];
-          return {
-            ...current,
-            [peerId]: history.map((existing) => (
-              existing.id === message.id ? { ...existing, ...message } : existing
-            )),
-          };
-        });
       });
 
       if (message.userId !== currentUser.id && selectedPeerId.current !== peerId) {
@@ -1829,22 +1809,6 @@ function App({ darkMode, onToggleTheme }) {
     }
   }
 
-  async function saveMessageEdit(event) {
-    event.preventDefault();
-    if (!editingMessageId || editSubmitting) return;
-    setEditSubmitting(true);
-    try {
-      await chatSocket.editMessage(editingMessageId, editDraft);
-      setEditingMessageId(null);
-      setEditDraft('');
-      setNotice('');
-    } catch (error) {
-      setNotice(error.message);
-    } finally {
-      setEditSubmitting(false);
-    }
-  }
-
   async function openAdminConversationExport(message) {
     if (adminExportMessageId || !message.senderId || !message.recipientId) return;
     setAdminExportMessageId(message.id);
@@ -2529,7 +2493,6 @@ function App({ darkMode, onToggleTheme }) {
                     <Text type="label">{message.username}</Text>
                     <Text type="supporting" color="secondary">
                       {new Date(message.timestamp).toLocaleString()}
-                      {message.editedAt ? ' · Edited' : ''}
                     </Text>
                     <p>{message.text}</p>
                   </li>
@@ -3519,70 +3482,13 @@ function App({ darkMode, onToggleTheme }) {
                       >
                         {!ownMessage && <Avatar name={message.username} size="sm" tooltip={false} />}
                         <article className="dm-message-body">
-                          {editingMessageId === message.id ? (
-                            <form className="dm-message-edit-form" onSubmit={saveMessageEdit}>
-                              <TextArea
-                                label={`Edit message to ${selectedPeer.username}`}
-                                isLabelHidden
-                                value={editDraft}
-                                onChange={setEditDraft}
-                                maxLength={1000}
-                                htmlMaxLength={1000}
-                                rows={3}
-                                autoFocus
-                              />
-                              <HStack gap={2} justify="end">
-                                <Button
-                                  label="Cancel message edit"
-                                  variant="ghost"
-                                  size="sm"
-                                  isDisabled={editSubmitting}
-                                  onClick={() => {
-                                    setEditingMessageId(null);
-                                    setEditDraft('');
-                                  }}
-                                >
-                                  Cancel
-                                </Button>
-                                <Button
-                                  label="Save edited message"
-                                  variant="secondary"
-                                  size="sm"
-                                  type="submit"
-                                  isDisabled={!editDraft.trim() || editSubmitting}
-                                  isLoading={editSubmitting}
-                                >
-                                  Save
-                                </Button>
-                              </HStack>
-                            </form>
-                          ) : (
-                            <p className="dm-message-bubble">{message.text}</p>
-                          )}
+                          <p className="dm-message-bubble">{message.text}</p>
                           <HStack className="dm-message-meta" gap={2} align="center">
                             <Text type="supporting" color="secondary">{formatTime(message.timestamp)}</Text>
-                            {message.editedAt && (
-                              <Text type="supporting" color="secondary">Edited</Text>
-                            )}
                             {ownMessage && (
                               <Text type="supporting" color="secondary">
                                 {message.status === 'delivered' ? 'Delivered' : 'Sent'}
                               </Text>
-                            )}
-                            {ownMessage && editingMessageId !== message.id && (
-                              <Button
-                                label={`Edit message: ${message.text.slice(0, 60)}`}
-                                variant="ghost"
-                                size="sm"
-                                className="dm-copy-button"
-                                isIconOnly
-                                icon={<Icon name="edit" />}
-                                onClick={() => {
-                                  setEditingMessageId(message.id);
-                                  setEditDraft(message.text);
-                                  setNotice('');
-                                }}
-                              />
                             )}
                             <Button
                               label={copiedMessageId === message.id ? 'Message copied' : 'Copy message'}

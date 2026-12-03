@@ -168,7 +168,6 @@ const knownSocketEvents = new Set([
   'join',
   'open_conversation',
   'message',
-  'edit_message',
   'typing',
   'stop_typing',
   'call_start',
@@ -1248,34 +1247,6 @@ io.on('connection', (socket) => {
       message.status = 'delivered';
       emitToUser(user.id, 'message_status', { messageId: message.id, status: 'delivered' });
     }, 300).unref();
-  });
-
-  onSocket(socket, 'edit_message', async (payload, callback) => {
-    const messageId = payload && payload.messageId;
-    const text = payload && payload.text;
-    if (typeof messageId !== 'string' || messageId.length > 128) {
-      respond(callback, { success: false, error: 'Choose a valid message to edit.' });
-      return;
-    }
-    if (typeof text !== 'string' || text.trim().length < 1) {
-      respond(callback, { success: false, error: 'Message cannot be empty.' });
-      return;
-    }
-    const trimmedText = text.trim();
-    if (trimmedText.length > 1000) {
-      respond(callback, { success: false, error: 'Message too long (max 1000 characters).' });
-      return;
-    }
-    const updatedMessage = await authStore.updateMessage(messageId, user.id, trimmedText);
-    if (!updatedMessage) {
-      respond(callback, { success: false, error: 'You can only edit messages you sent.' });
-      return;
-    }
-    emitToUser(user.id, 'message_edited', updatedMessage);
-    if (updatedMessage.recipientId) {
-      emitToUser(updatedMessage.recipientId, 'message_edited', updatedMessage);
-    }
-    respond(callback, { success: true });
   });
 
   onSocket(socket, 'typing', async (payload) => {

@@ -1466,12 +1466,6 @@ a {
   font-variant-numeric: tabular-nums;
 }
 
-.dm-message-edit-form {
-  display: grid;
-  width: min(100%, 34rem);
-  gap: var(--spacing-2);
-}
-
 .dm-message-preference {
   display: inline-flex;
   align-items: center;
