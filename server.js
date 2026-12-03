@@ -912,6 +912,13 @@ app.post('/api/contact-invitations/:id/decline', requireAuthentication, apiHandl
   res.json({ success: true });
 }));
 
+app.post('/api/contact-invitations/:id/cancel', requireAuthentication, apiHandler(async (req, res) => {
+  const result = await authStore.cancelInvitation(req.params.id, req.user);
+  notifyInvitationChange(req.user.id);
+  if (result.inviteeId) notifyInvitationChange(result.inviteeId);
+  res.json({ success: true });
+}));
+
 app.get('/api/rtc-config', requireAuthentication, (req, res) => {
   res.json({ iceServers, turnConfigured: turnUrls.length > 0 });
 });
